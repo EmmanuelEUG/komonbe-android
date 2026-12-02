@@ -24,13 +24,15 @@ data class User(
     val totalTripsAsDriver: Int = 0,
     val totalTripsAsPassenger: Int = 0,
 ) {
-    fun initials(): String {
-        val parts = fullName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-        return when {
-            parts.isEmpty() -> "KB"
-            parts.size == 1 -> parts.first().take(2).uppercase()
-            else -> "${parts.first().first()}${parts.last().first()}".uppercase()
-        }
+    fun initials(): String = computeInitials(fullName)
+}
+
+fun computeInitials(fullName: String): String {
+    val parts = fullName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    return when {
+        parts.isEmpty() -> "KB"
+        parts.size == 1 -> parts.first().take(2).uppercase()
+        else -> "${parts.first().first()}${parts.last().first()}".uppercase()
     }
 }
 

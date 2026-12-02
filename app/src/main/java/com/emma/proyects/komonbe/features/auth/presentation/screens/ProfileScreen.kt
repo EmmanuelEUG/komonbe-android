@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,8 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.History
@@ -69,6 +69,7 @@ import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
 import com.emma.proyects.komonbe.features.auth.domain.entities.Vehicle
 import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErrorBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBePrimaryButton
+import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBeSuccessBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilGrecaBorder
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternBackground
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternStyle
@@ -169,7 +170,7 @@ fun ProfileContent(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 AnimatedVisibility(visible = uiState.statusMessage != null) {
-                    StatusSuccessBanner(
+                    KomonBeSuccessBanner(
                         message = uiState.statusMessage.orEmpty(),
                         onDismiss = onDismissStatusMessage,
                     )
@@ -285,7 +286,7 @@ private fun ProfileHeader(
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
@@ -335,28 +336,35 @@ private fun ProfileHeader(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    HeaderStatusPill(
-                        text = if (isServerVerified) {
-                            "Perfil Activo • KomonBe"
-                        } else {
-                            "Sesión Local • KomonBe"
-                        },
-                        containerColor = QuetzalTurquoise,
-                        modifier = Modifier.weight(1f),
-                    )
-                    HeaderStatusPill(
-                        text = "Cuenta global verificada",
-                        containerColor = ZinacantanPurple,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                HeaderStatusPillsRow(isServerVerified = isServerVerified)
             }
         }
         TzotzilGrecaBorder(darkBackground = true)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeaderStatusPillsRow(
+    isServerVerified: Boolean,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HeaderStatusPill(
+            text = if (isServerVerified) {
+                "Perfil Activo • KomonBe"
+            } else {
+                "Sesión Local • KomonBe"
+            },
+            containerColor = QuetzalTurquoise,
+        )
+        HeaderStatusPill(
+            text = "Cuenta global verificada",
+            containerColor = ZinacantanPurple,
+        )
     }
 }
 
@@ -373,7 +381,7 @@ private fun HeaderStatusPill(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
             Text(
                 text = text,
@@ -381,12 +389,13 @@ private fun HeaderStatusPill(
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActiveRolesCard(user: User) {
     ProfileCardContainer {
@@ -394,19 +403,25 @@ private fun ActiveRolesCard(user: User) {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = "Roles activos:",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = ObsidianInk,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     RoleChip(
                         label = "Pasajero",
                         isActive = user.role == UserRole.PASSENGER,
@@ -429,19 +444,11 @@ private fun ActiveRolesCard(user: User) {
                 fontWeight = FontWeight.Medium,
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                StatChip(
-                    label = "Como conductor: ${user.totalTripsAsDriver}",
-                    modifier = Modifier.weight(1f),
-                )
-                StatChip(
-                    label = "Como pasajero: ${user.totalTripsAsPassenger}",
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            Text(
+                text = "Viajes: ${user.totalTripsAsDriver} como conductor • ${user.totalTripsAsPassenger} como pasajero",
+                style = MaterialTheme.typography.labelSmall,
+                color = MountainSlate,
+            )
         }
     }
 }
@@ -470,26 +477,9 @@ private fun RoleChip(
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
             color = if (isActive) activeContent else MountainSlate,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-    }
-}
-
-@Composable
-private fun StatChip(
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = HighlandMist,
-        shape = RoundedCornerShape(10.dp),
-        modifier = modifier,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MountainSlate,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
         )
     }
 }
@@ -531,6 +521,8 @@ private fun VehicleSummaryCard(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = IndigoMaya,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -834,49 +826,6 @@ private fun EditVehicleSheetContent(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun StatusSuccessBanner(
-    message: String,
-    onDismiss: () -> Unit,
-) {
-    Surface(
-        color = JadeLight,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, QuetzalTurquoise.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.CheckCircle,
-                contentDescription = null,
-                tint = QuetzalTurquoise,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.labelSmall,
-                color = OnJadeContainer,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "Cerrar aviso",
-                    tint = OnJadeContainer,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
     }
 }
 
