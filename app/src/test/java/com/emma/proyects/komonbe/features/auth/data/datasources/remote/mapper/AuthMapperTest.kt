@@ -2,8 +2,11 @@ package com.emma.proyects.komonbe.features.auth.data.datasources.remote.mapper
 
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.AuthResponseDto
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.UserDto
+import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.UserProfileResponseDto
+import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.UserStatsDto
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.VehicleDto
 import com.emma.proyects.komonbe.features.auth.domain.entities.RegisterParams
+import com.emma.proyects.komonbe.features.auth.domain.entities.UpdateVehicleParams
 import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -70,5 +73,37 @@ class AuthMapperTest {
         assertEquals("jwt-123", session.accessToken)
         assertEquals(UserRole.DRIVER, session.user.role)
         assertEquals("Chevrolet Aveo • DSE-123-B", session.user.vehicle?.displayLabel())
+        assertEquals("LH", session.user.initials())
+    }
+
+    @Test
+    fun `UpdateVehicleParams toRequestDto trims text and uppercases plates`() {
+        val dto = UpdateVehicleParams(
+            brand = "  Toyota ",
+            model = " Yaris 2023 ",
+            plates = " abc-999-z ",
+            passengerCapacity = 4,
+        ).toRequestDto()
+
+        assertEquals("Toyota", dto.brand)
+        assertEquals("Yaris 2023", dto.model)
+        assertEquals("ABC-999-Z", dto.plates)
+        assertEquals(4, dto.passengerCapacity)
+    }
+
+    @Test
+    fun `UserProfileResponseDto maps trip stats into domain User`() {
+        val user = UserProfileResponseDto(
+            id = 11,
+            fullName = "Emmanuel Urbina López",
+            email = "emmanuel@gmail.com",
+            role = "DRIVER",
+            vehicle = null,
+            stats = UserStatsDto(totalTripsAsDriver = 15, totalTripsAsPassenger = 7),
+        ).toDomain()
+
+        assertEquals(15, user.totalTripsAsDriver)
+        assertEquals(7, user.totalTripsAsPassenger)
+        assertEquals("EL", user.initials())
     }
 }

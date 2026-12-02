@@ -3,6 +3,7 @@ package com.emma.proyects.komonbe.features.auth.data.datasources.local
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -41,6 +42,7 @@ class SessionLocalDataSource @Inject constructor(
         dataStore.edit { prefs ->
             prefs[KEY_ACCESS_TOKEN] = session.accessToken
             prefs[KEY_EXPIRES_IN] = session.expiresInSeconds
+            prefs[KEY_PUSH_ENABLED] = session.pushNotificationsEnabled
             writeUserFields(prefs, session.user)
         }
     }
@@ -48,6 +50,18 @@ class SessionLocalDataSource @Inject constructor(
     suspend fun updateUser(user: User) {
         dataStore.edit { prefs ->
             writeUserFields(prefs, user)
+        }
+    }
+
+    suspend fun updateVehicle(vehicle: Vehicle) {
+        dataStore.edit { prefs ->
+            writeVehicleFields(prefs, vehicle)
+        }
+    }
+
+    suspend fun setPushNotificationsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_PUSH_ENABLED] = enabled
         }
     }
 
@@ -61,7 +75,12 @@ class SessionLocalDataSource @Inject constructor(
         prefs[KEY_FULL_NAME] = user.fullName
         prefs[KEY_EMAIL] = user.email
         prefs[KEY_ROLE] = user.role.name
-        val vehicle = user.vehicle
+        prefs[KEY_TRIPS_DRIVER] = user.totalTripsAsDriver
+        prefs[KEY_TRIPS_PASSENGER] = user.totalTripsAsPassenger
+        writeVehicleFields(prefs, user.vehicle)
+    }
+
+    private fun writeVehicleFields(prefs: MutablePreferences, vehicle: Vehicle?) {
         if (vehicle != null) {
             prefs[KEY_VEHICLE_ID] = vehicle.id
             prefs[KEY_VEHICLE_BRAND] = vehicle.brand
@@ -110,7 +129,10 @@ class SessionLocalDataSource @Inject constructor(
                 email = email,
                 role = role,
                 vehicle = vehicle,
+                totalTripsAsDriver = this[KEY_TRIPS_DRIVER] ?: 0,
+                totalTripsAsPassenger = this[KEY_TRIPS_PASSENGER] ?: 0,
             ),
+            pushNotificationsEnabled = this[KEY_PUSH_ENABLED] ?: true,
         )
     }
 
@@ -126,5 +148,8 @@ class SessionLocalDataSource @Inject constructor(
         val KEY_VEHICLE_MODEL = stringPreferencesKey("vehicle_model")
         val KEY_VEHICLE_PLATES = stringPreferencesKey("vehicle_plates")
         val KEY_VEHICLE_CAPACITY = intPreferencesKey("vehicle_capacity")
+        val KEY_TRIPS_DRIVER = intPreferencesKey("trips_as_driver")
+        val KEY_TRIPS_PASSENGER = intPreferencesKey("trips_as_passenger")
+        val KEY_PUSH_ENABLED = booleanPreferencesKey("push_notifications_enabled")
     }
 }

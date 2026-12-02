@@ -1,6 +1,7 @@
 package com.emma.proyects.komonbe.features.auth.domain.validation
 
 import com.emma.proyects.komonbe.features.auth.domain.entities.RegisterParams
+import com.emma.proyects.komonbe.features.auth.domain.entities.UpdateVehicleParams
 import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -72,5 +73,31 @@ class AuthFormValidatorTest {
             ),
         )
         assertTrue(errors.isEmpty())
+    }
+
+    @Test
+    fun `validateVehicleUpdate accepts valid vehicle data and rejects invalid bounds`() {
+        val validErrors = AuthFormValidator.validateVehicleUpdate(
+            UpdateVehicleParams(
+                brand = "Nissan",
+                model = "Versa 2024",
+                plates = "DSK-123-A",
+                passengerCapacity = 3,
+            ),
+        )
+        assertTrue(validErrors.isEmpty())
+
+        val invalidErrors = AuthFormValidator.validateVehicleUpdate(
+            UpdateVehicleParams(
+                brand = " ",
+                model = "",
+                plates = "",
+                passengerCapacity = 0,
+            ),
+        )
+        assertEquals("La marca del vehículo es obligatoria", invalidErrors["brand"])
+        assertEquals("El modelo del vehículo es obligatorio", invalidErrors["model"])
+        assertEquals("Las placas del vehículo son obligatorias", invalidErrors["plates"])
+        assertEquals("La capacidad debe ser entre 1 y 4 asientos", invalidErrors["passengerCapacity"])
     }
 }

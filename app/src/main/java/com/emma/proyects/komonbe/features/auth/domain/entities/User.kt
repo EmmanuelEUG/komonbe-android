@@ -23,12 +23,22 @@ data class User(
     val vehicle: Vehicle? = null,
     val totalTripsAsDriver: Int = 0,
     val totalTripsAsPassenger: Int = 0,
-)
+) {
+    fun initials(): String {
+        val parts = fullName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        return when {
+            parts.isEmpty() -> "KB"
+            parts.size == 1 -> parts.first().take(2).uppercase()
+            else -> "${parts.first().first()}${parts.last().first()}".uppercase()
+        }
+    }
+}
 
 data class AuthSession(
     val accessToken: String,
     val expiresInSeconds: Long,
     val user: User,
+    val pushNotificationsEnabled: Boolean = true,
 )
 
 data class RegisterParams(
@@ -40,4 +50,11 @@ data class RegisterParams(
     val vehicleModel: String = "",
     val vehiclePlates: String = "",
     val passengerCapacity: Int = 4,
+)
+
+data class UpdateVehicleParams(
+    val brand: String,
+    val model: String,
+    val plates: String,
+    val passengerCapacity: Int,
 )

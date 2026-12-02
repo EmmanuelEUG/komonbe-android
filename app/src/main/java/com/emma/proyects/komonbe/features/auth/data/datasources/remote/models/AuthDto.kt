@@ -63,3 +63,11 @@ data class ErrorResponseDto(
     val timestamp: String? = null,
     val fieldErrors: Map<String, String>? = null,
 )
+
+data class UpdateFcmTokenRequestDto(
+    val fcmToken: String? = null,
+)
+
+data class UpdateFcmTokenResponseDto(
+    val updated: Boolean = false,
+)

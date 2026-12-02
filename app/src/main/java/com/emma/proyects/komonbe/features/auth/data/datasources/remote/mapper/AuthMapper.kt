@@ -8,6 +8,7 @@ import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.Us
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.VehicleDto
 import com.emma.proyects.komonbe.features.auth.domain.entities.AuthSession
 import com.emma.proyects.komonbe.features.auth.domain.entities.RegisterParams
+import com.emma.proyects.komonbe.features.auth.domain.entities.UpdateVehicleParams
 import com.emma.proyects.komonbe.features.auth.domain.entities.User
 import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
 import com.emma.proyects.komonbe.features.auth.domain.entities.Vehicle
@@ -53,13 +54,32 @@ fun RegisterParams.toRequestDto(): RegisterRequestDto = RegisterRequestDto(
     password = password,
     role = role.name,
     vehicle = if (role == UserRole.DRIVER) {
-        RegisterVehicleRequestDto(
-            brand = vehicleBrand.trim(),
-            model = vehicleModel.trim(),
-            plates = vehiclePlates.trim().uppercase(),
+        buildVehicleRequestDto(
+            brand = vehicleBrand,
+            model = vehicleModel,
+            plates = vehiclePlates,
             passengerCapacity = passengerCapacity,
         )
     } else {
         null
     },
+)
+
+fun UpdateVehicleParams.toRequestDto(): RegisterVehicleRequestDto = buildVehicleRequestDto(
+    brand = brand,
+    model = model,
+    plates = plates,
+    passengerCapacity = passengerCapacity,
+)
+
+private fun buildVehicleRequestDto(
+    brand: String,
+    model: String,
+    plates: String,
+    passengerCapacity: Int,
+): RegisterVehicleRequestDto = RegisterVehicleRequestDto(
+    brand = brand.trim(),
+    model = model.trim(),
+    plates = plates.trim().uppercase(),
+    passengerCapacity = passengerCapacity,
 )

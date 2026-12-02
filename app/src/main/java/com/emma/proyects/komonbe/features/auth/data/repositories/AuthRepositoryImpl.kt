@@ -7,9 +7,12 @@ import com.emma.proyects.komonbe.features.auth.data.datasources.remote.api.AuthA
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.mapper.toDomain
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.mapper.toRequestDto
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.LoginRequestDto
+import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.UpdateFcmTokenRequestDto
 import com.emma.proyects.komonbe.features.auth.domain.entities.AuthSession
 import com.emma.proyects.komonbe.features.auth.domain.entities.RegisterParams
+import com.emma.proyects.komonbe.features.auth.domain.entities.UpdateVehicleParams
 import com.emma.proyects.komonbe.features.auth.domain.entities.User
+import com.emma.proyects.komonbe.features.auth.domain.entities.Vehicle
 import com.emma.proyects.komonbe.features.auth.domain.repositories.AuthRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -43,11 +46,35 @@ class AuthRepositoryImpl @Inject constructor(
             user
         }
 
+    override suspend fun updateVehicle(params: UpdateVehicleParams): Result<Vehicle> =
+        executeAndHandleErrors {
+            val updatedVehicle = api.updateVehicle(params.toRequestDto()).toDomain()
+            localDataSource.updateVehicle(updatedVehicle)
+            updatedVehicle
+        }
+
+    override suspend fun updateFcmToken(fcmToken: String?): Result<Boolean> =
+        executeAndHandleErrors {
+            val cleanToken = fcmToken?.trim()?.takeIf { it.isNotBlank() }
+            val updated = api.updateFcmToken(UpdateFcmTokenRequestDto(fcmToken = cleanToken)).updated
+            if (updated) {
+                localDataSource.setPushNotificationsEnabled(cleanToken != null)
+            }
+            updated
+        }
+
     override fun observeSession(): Flow<AuthSession?> = localDataSource.observeSession()
 
     override suspend fun getSavedSession(): AuthSession? = localDataSource.getSession()
 
     override suspend fun logout() {
+        try {
+            api.updateFcmToken(UpdateFcmTokenRequestDto(fcmToken = null))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Best-effort remote cleanup: offline or expired token must still clear local session.
+        }
         localDataSource.clearSession()
     }
 
