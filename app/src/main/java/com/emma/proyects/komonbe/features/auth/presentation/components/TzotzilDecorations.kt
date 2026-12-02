@@ -66,6 +66,7 @@ fun TzotzilPatternBackground(
     modifier: Modifier = Modifier,
     style: TzotzilPatternStyle = TzotzilPatternStyle.LIGHT_MIST,
     showCenterHalo: Boolean = false,
+    fillMaxSize: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val baseColor = when (style) {
@@ -73,12 +74,14 @@ fun TzotzilPatternBackground(
         TzotzilPatternStyle.INDIGO_SPLASH -> IndigoMaya
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(baseColor),
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+    val boxModifier = if (fillMaxSize) {
+        modifier.fillMaxSize()
+    } else {
+        modifier
+    }.background(baseColor)
+
+    Box(modifier = boxModifier) {
+        Canvas(modifier = Modifier.matchParentSize()) {
             drawTzotzilWeave(style = style, showCenterHalo = showCenterHalo)
         }
         content()

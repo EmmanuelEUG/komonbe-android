@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,17 +53,22 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberBottomSheetScaffoldState
+import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -150,52 +156,94 @@ fun PassengerMapContent(
     modifier: Modifier = Modifier,
 ) {
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
-    var isSheetCollapsed by rememberSaveable { mutableStateOf(false) }
+    var isSearchExpanded by rememberSaveable { mutableStateOf(true) }
+    val coroutineScope = rememberCoroutineScope()
+    val sheetState = rememberStandardBottomSheetState(
+        initialValue = SheetValue.PartiallyExpanded,
+        skipHiddenState = true,
+    )
+    val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
 
-    Box(modifier = modifier.fillMaxSize()) {
-        KomonBeMapView(
-            origin = uiState.originPoint,
-            destination = uiState.destinationPoint,
-            selectedMatch = uiState.selectedMatch,
-            cameraFocusTrigger = uiState.cameraFocusTrigger,
-            onMapTap = onMapTap,
-            modifier = Modifier.fillMaxSize(),
-        )
+    val triggerSearchAndExpand: () -> Unit = {
+        coroutineScope.launch { sheetState.expand() }
+        onSearchClick()
+    }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FloatingPassengerSearchCard(
+    val sheetExpanded = sheetState.targetValue == SheetValue.Expanded ||
+        sheetState.currentValue == SheetValue.Expanded
+
+    BottomSheetScaffold(
+        modifier = modifier.fillMaxSize(),
+        scaffoldState = scaffoldState,
+        sheetPeekHeight = 86.dp,
+        sheetSwipeEnabled = true,
+        sheetDragHandle = null,
+        sheetShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        sheetContainerColor = SurfaceCard,
+        sheetShadowElevation = 10.dp,
+        sheetContent = {
+            PassengerResultsBottomSheetContent(
                 uiState = uiState,
-                onSelectPointTarget = onSelectPointTarget,
-                onSelectPreset = onSelectPreset,
-                onSwapPoints = onSwapPoints,
-                onOpenTimePicker = { showTimePicker = true },
-                onWalkRadiusSelected = onWalkRadiusSelected,
-                onSeatsSelected = onSeatsSelected,
-                onSearchClick = onSearchClick,
-                onNavigateToProfile = onNavigateToProfile,
+                isExpanded = sheetExpanded,
+                onToggleExpand = {
+                    coroutineScope.launch {
+                        if (sheetExpanded) {
+                            sheetState.partialExpand()
+                        } else {
+                            sheetState.expand()
+                        }
+                    }
+                },
+                onSearchClick = triggerSearchAndExpand,
+                onExpandRadiusClick = {
+                    coroutineScope.launch { sheetState.expand() }
+                    onExpandRadiusClick()
+                },
+                onSelectRoute = onSelectRoute,
+                onReserveClick = onReserveClick,
+            )
+        },
+    ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            KomonBeMapView(
+                origin = uiState.originPoint,
+                destination = uiState.destinationPoint,
+                selectedMatch = uiState.selectedMatch,
+                cameraFocusTrigger = uiState.cameraFocusTrigger,
+                onMapTap = onMapTap,
+                modifier = Modifier.fillMaxSize(),
             )
 
-            AnimatedVisibility(visible = uiState.infoNotice != null) {
-                KomonBeSuccessBanner(
-                    message = uiState.infoNotice.orEmpty(),
-                    onDismiss = onDismissNotice,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FloatingPassengerSearchCard(
+                    uiState = uiState,
+                    expanded = isSearchExpanded,
+                    onToggleExpanded = { isSearchExpanded = !isSearchExpanded },
+                    onSelectPointTarget = onSelectPointTarget,
+                    onSelectPreset = onSelectPreset,
+                    onSwapPoints = onSwapPoints,
+                    onOpenTimePicker = { showTimePicker = true },
+                    onWalkRadiusSelected = onWalkRadiusSelected,
+                    onSeatsSelected = onSeatsSelected,
+                    onSearchClick = triggerSearchAndExpand,
+                    onNavigateToProfile = onNavigateToProfile,
                 )
-            }
-        }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter),
-            horizontalAlignment = Alignment.End,
-        ) {
+                AnimatedVisibility(visible = uiState.infoNotice != null) {
+                    KomonBeSuccessBanner(
+                        message = uiState.infoNotice.orEmpty(),
+                        onDismiss = onDismissNotice,
+                    )
+                }
+            }
+
             FloatingActionButton(
                 onClick = onCenterMapClick,
                 shape = CircleShape,
@@ -203,7 +251,9 @@ fun PassengerMapContent(
                 contentColor = IndigoMaya,
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
                 modifier = Modifier
-                    .padding(end = 16.dp, bottom = 10.dp)
+                    .align(Alignment.BottomEnd)
+                    .padding(innerPadding)
+                    .padding(end = 16.dp, bottom = 14.dp)
                     .size(48.dp),
             ) {
                 Icon(
@@ -211,16 +261,6 @@ fun PassengerMapContent(
                     contentDescription = "Centrar mapa en mi ruta",
                 )
             }
-
-            PassengerResultsBottomSheet(
-                uiState = uiState,
-                collapsed = isSheetCollapsed,
-                onToggleCollapse = { isSheetCollapsed = !isSheetCollapsed },
-                onSearchClick = onSearchClick,
-                onExpandRadiusClick = onExpandRadiusClick,
-                onSelectRoute = onSelectRoute,
-                onReserveClick = onReserveClick,
-            )
         }
     }
 
@@ -267,6 +307,8 @@ fun PassengerMapContent(
 @Composable
 private fun FloatingPassengerSearchCard(
     uiState: PassengerMapUIState,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
     onSelectPointTarget: (MapPointTarget) -> Unit,
     onSelectPreset: (PlacePreset) -> Unit,
     onSwapPoints: () -> Unit,
@@ -293,31 +335,55 @@ private fun FloatingPassengerSearchCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 PointSelectorField(
                     pointTag = "A",
                     dotColor = QuetzalTurquoise,
-                    label = uiState.originLabel,
+                    label = if (expanded) {
+                        uiState.originLabel
+                    } else {
+                        "${uiState.originLabel} → ${uiState.destinationLabel}"
+                    },
                     selected = uiState.activePointTarget == MapPointTarget.ORIGIN,
-                    onClick = { onSelectPointTarget(MapPointTarget.ORIGIN) },
+                    onClick = {
+                        onSelectPointTarget(MapPointTarget.ORIGIN)
+                        if (!expanded) onToggleExpanded()
+                    },
                     modifier = Modifier.weight(1f),
                 )
 
+                if (expanded) {
+                    IconButton(
+                        onClick = onSwapPoints,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.SwapVert,
+                            contentDescription = "Intercambiar origen y destino",
+                            tint = IndigoMaya,
+                        )
+                    }
+                }
+
                 IconButton(
-                    onClick = onSwapPoints,
-                    modifier = Modifier.size(44.dp),
+                    onClick = onToggleExpanded,
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.SwapVert,
-                        contentDescription = "Intercambiar origen y destino",
-                        tint = IndigoMaya,
+                        imageVector = if (expanded) {
+                            Icons.Outlined.ExpandLess
+                        } else {
+                            Icons.Outlined.ExpandMore
+                        },
+                        contentDescription = if (expanded) "Ocultar buscador" else "Mostrar buscador",
+                        tint = MountainSlate,
                     )
                 }
 
                 IconButton(
                     onClick = onNavigateToProfile,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Person,
@@ -327,133 +393,137 @@ private fun FloatingPassengerSearchCard(
                 }
             }
 
-            PointSelectorField(
-                pointTag = "B",
-                dotColor = AlertRed,
-                label = uiState.destinationLabel,
-                selected = uiState.activePointTarget == MapPointTarget.DESTINATION,
-                onClick = { onSelectPointTarget(MapPointTarget.DESTINATION) },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            AnimatedVisibility(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PointSelectorField(
+                        pointTag = "B",
+                        dotColor = AlertRed,
+                        label = uiState.destinationLabel,
+                        selected = uiState.activePointTarget == MapPointTarget.DESTINATION,
+                        onClick = { onSelectPointTarget(MapPointTarget.DESTINATION) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(vertical = 2.dp),
-            ) {
-                items(uiState.presets, key = { it.label }) { preset ->
-                    val isSelectedOrigin = preset.label == uiState.originLabel
-                    val isSelectedDest = preset.label == uiState.destinationLabel
-                    Surface(
-                        color = when {
-                            isSelectedOrigin -> JadeLight
-                            isSelectedDest -> IndigoMayaLight
-                            else -> HighlandMist
-                        },
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, LightThreadOutline),
-                        modifier = Modifier.clickable { onSelectPreset(preset) },
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
                     ) {
-                        Text(
-                            text = preset.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ObsidianInk,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        items(uiState.presets, key = { it.label }) { preset ->
+                            val isSelectedOrigin = preset.label == uiState.originLabel
+                            val isSelectedDest = preset.label == uiState.destinationLabel
+                            Surface(
+                                color = when {
+                                    isSelectedOrigin -> JadeLight
+                                    isSelectedDest -> IndigoMayaLight
+                                    else -> HighlandMist
+                                },
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, LightThreadOutline),
+                                modifier = Modifier.clickable { onSelectPreset(preset) },
+                            ) {
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ObsidianInk,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CompactFilterPill(
+                            icon = Icons.Outlined.Schedule,
+                            text = "Antes de: ${uiState.formattedArrivalTime}",
+                            onClick = onOpenTimePicker,
                         )
+
+                        Box {
+                            CompactFilterPill(
+                                icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                                text = "Radio: ${uiState.maxWalkMeters}m",
+                                onClick = { walkMenuExpanded = true },
+                            )
+                            DropdownMenu(
+                                expanded = walkMenuExpanded,
+                                onDismissRequest = { walkMenuExpanded = false },
+                            ) {
+                                listOf(300, 500, 1000, 2000).forEach { meters ->
+                                    DropdownMenuItem(
+                                        text = { Text("Hasta $meters metros") },
+                                        onClick = {
+                                            walkMenuExpanded = false
+                                            onWalkRadiusSelected(meters)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        Box {
+                            CompactFilterPill(
+                                icon = Icons.Outlined.EventSeat,
+                                text = "${uiState.requestedSeats} ${if (uiState.requestedSeats == 1) "asiento" else "asientos"}",
+                                onClick = { seatsMenuExpanded = true },
+                            )
+                            DropdownMenu(
+                                expanded = seatsMenuExpanded,
+                                onDismissRequest = { seatsMenuExpanded = false },
+                            ) {
+                                (1..4).forEach { count ->
+                                    DropdownMenuItem(
+                                        text = { Text("$count ${if (count == 1) "asiento" else "asientos"}") },
+                                        onClick = {
+                                            seatsMenuExpanded = false
+                                            onSeatsSelected(count)
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-            }
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CompactFilterPill(
-                    icon = Icons.Outlined.Schedule,
-                    text = "Antes de: ${uiState.formattedArrivalTime}",
-                    onClick = onOpenTimePicker,
-                )
-
-                Box {
-                    CompactFilterPill(
-                        icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-                        text = "Radio: ${uiState.maxWalkMeters}m",
-                        onClick = { walkMenuExpanded = true },
-                    )
-                    DropdownMenu(
-                        expanded = walkMenuExpanded,
-                        onDismissRequest = { walkMenuExpanded = false },
+                    Button(
+                        onClick = onSearchClick,
+                        enabled = !uiState.isLoading,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = QuetzalTurquoise,
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
                     ) {
-                        listOf(300, 500, 1000, 2000).forEach { meters ->
-                            DropdownMenuItem(
-                                text = { Text("Hasta $meters metros") },
-                                onClick = {
-                                    walkMenuExpanded = false
-                                    onWalkRadiusSelected(meters)
-                                },
+                        if (uiState.isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Buscar viajes en mi subtramo",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
-                }
-
-                Box {
-                    CompactFilterPill(
-                        icon = Icons.Outlined.EventSeat,
-                        text = "${uiState.requestedSeats} ${if (uiState.requestedSeats == 1) "asiento" else "asientos"}",
-                        onClick = { seatsMenuExpanded = true },
-                    )
-                    DropdownMenu(
-                        expanded = seatsMenuExpanded,
-                        onDismissRequest = { seatsMenuExpanded = false },
-                    ) {
-                        (1..4).forEach { count ->
-                            DropdownMenuItem(
-                                text = { Text("$count ${if (count == 1) "asiento" else "asientos"}") },
-                                onClick = {
-                                    seatsMenuExpanded = false
-                                    onSeatsSelected(count)
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            Button(
-                onClick = onSearchClick,
-                enabled = !uiState.isLoading,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = QuetzalTurquoise,
-                    contentColor = Color.White,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-            ) {
-                if (uiState.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = Color.White,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Buscar viajes en mi subtramo",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -547,151 +617,144 @@ private fun CompactFilterPill(
 }
 
 @Composable
-private fun PassengerResultsBottomSheet(
+private fun PassengerResultsBottomSheetContent(
     uiState: PassengerMapUIState,
-    collapsed: Boolean,
-    onToggleCollapse: () -> Unit,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
     onSearchClick: () -> Unit,
     onExpandRadiusClick: () -> Unit,
     onSelectRoute: (Int) -> Unit,
     onReserveClick: (RouteMatch) -> Unit,
 ) {
-    Surface(
-        color = SurfaceCard,
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        border = BorderStroke(1.dp, LightThreadOutline),
-        shadowElevation = 10.dp,
+    TzotzilPatternBackground(
+        style = TzotzilPatternStyle.LIGHT_MIST,
+        fillMaxSize = false,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        TzotzilPatternBackground(
-            style = TzotzilPatternStyle.LIGHT_MIST,
-            modifier = Modifier.fillMaxWidth(),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 315.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 40.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(LightThreadOutline),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleExpand() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val headerText = when {
+                    uiState.results.isNotEmpty() -> "Viajes compatibles (${uiState.results.size})"
+                    uiState.hasSearched -> "Sin rutas disponibles"
+                    else -> "Viajes compatibles"
+                }
+                Text(
+                    text = headerText,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ObsidianInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onToggleExpand,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isExpanded) {
+                            Icons.Outlined.ExpandMore
+                        } else {
+                            Icons.Outlined.ExpandLess
+                        },
+                        contentDescription = if (isExpanded) "Deslizar hacia abajo" else "Expandir resultados",
+                        tint = MountainSlate,
+                    )
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .size(width = 38.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(LightThreadOutline),
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onToggleCollapse() },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val headerText = when {
-                        uiState.results.isNotEmpty() -> "Viajes compatibles (${uiState.results.size})"
-                        uiState.hasSearched -> "Sin rutas en este subtramo"
-                        else -> "Viajes compatibles cerca de ti"
-                    }
-                    Text(
-                        text = headerText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ObsidianInk,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = onToggleCollapse,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (collapsed) {
-                                Icons.Outlined.ExpandLess
-                            } else {
-                                Icons.Outlined.ExpandMore
-                            },
-                            contentDescription = if (collapsed) "Expandir resultados" else "Minimizar resultados",
-                            tint = MountainSlate,
+                when {
+                    uiState.isLoading -> {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = QuetzalTurquoise,
+                        )
+                        Text(
+                            text = "Consultando conductores en PostGIS...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MountainSlate,
                         )
                     }
-                }
 
-                AnimatedVisibility(visible = !collapsed) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 265.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        when {
-                            uiState.isLoading -> {
-                                LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = QuetzalTurquoise,
-                                )
+                    uiState.error != null -> {
+                        InlineErrorBanner(message = uiState.error)
+                        OutlinedButton(
+                            onClick = onSearchClick,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("Reintentar búsqueda", color = IndigoMaya)
+                        }
+                    }
+
+                    uiState.hasSearched && uiState.results.isEmpty() -> {
+                        Text(
+                            text = "No encontramos conductores dentro de ${uiState.maxWalkMeters} m para esa hora.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MountainSlate,
+                        )
+                        if (uiState.maxWalkMeters < 2000) {
+                            OutlinedButton(
+                                onClick = onExpandRadiusClick,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, IndigoMaya),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                            ) {
                                 Text(
-                                    text = "Consultando conductores en PostGIS...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MountainSlate,
-                                )
-                            }
-
-                            uiState.error != null -> {
-                                InlineErrorBanner(message = uiState.error)
-                                OutlinedButton(
-                                    onClick = onSearchClick,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp),
-                                ) {
-                                    Text("Reintentar búsqueda", color = IndigoMaya)
-                                }
-                            }
-
-                            uiState.hasSearched && uiState.results.isEmpty() -> {
-                                Text(
-                                    text = "No encontramos conductores dentro de ${uiState.maxWalkMeters} m para esa hora.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MountainSlate,
-                                )
-                                if (uiState.maxWalkMeters < 2000) {
-                                    OutlinedButton(
-                                        onClick = onExpandRadiusClick,
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, IndigoMaya),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp),
-                                    ) {
-                                        Text(
-                                            text = "Ampliar radio de caminata",
-                                            color = IndigoMaya,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                }
-                            }
-
-                            uiState.results.isNotEmpty() -> {
-                                uiState.results.forEach { match ->
-                                    RouteMatchCard(
-                                        match = match,
-                                        selected = match.routeId == uiState.selectedMatch?.routeId,
-                                        onSelect = { onSelectRoute(match.routeId) },
-                                        onReserveClick = { onReserveClick(match) },
-                                    )
-                                }
-                            }
-
-                            else -> {
-                                Text(
-                                    text = "Ajusta tu origen (A), destino (B) y radio de caminata; toca Buscar para ver trayectos disponibles.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MountainSlate,
+                                    text = "Ampliar radio de caminata",
+                                    color = IndigoMaya,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
                         }
+                    }
+
+                    uiState.results.isNotEmpty() -> {
+                        uiState.results.forEach { match ->
+                            RouteMatchCard(
+                                match = match,
+                                selected = match.routeId == uiState.selectedMatch?.routeId,
+                                onSelect = { onSelectRoute(match.routeId) },
+                                onReserveClick = { onReserveClick(match) },
+                            )
+                        }
+                    }
+
+                    else -> {
+                        Text(
+                            text = "Ajusta tu origen (A), destino (B) y radio de caminata; toca Buscar para ver trayectos disponibles.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MountainSlate,
+                        )
                     }
                 }
             }
