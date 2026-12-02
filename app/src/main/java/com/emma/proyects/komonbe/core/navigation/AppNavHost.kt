@@ -7,6 +7,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.emma.proyects.komonbe.features.auth.presentation.screens.LoginScreen
 import com.emma.proyects.komonbe.features.auth.presentation.screens.PendingProgressScreen
+import com.emma.proyects.komonbe.features.auth.presentation.screens.PendingSection
+import com.emma.proyects.komonbe.features.auth.presentation.screens.ProfileScreen
 import com.emma.proyects.komonbe.features.auth.presentation.screens.RegisterScreen
 import com.emma.proyects.komonbe.features.auth.presentation.screens.SplashScreen
 
@@ -16,6 +18,23 @@ fun AppNavHost(
     modifier: Modifier = Modifier,
     startDestination: String = Screen.Splash.route,
 ) {
+    val navigateToProfileTab: () -> Unit = {
+        navController.navigate(Screen.Profile.route) {
+            popUpTo(Screen.Explore.route) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    val navigateToLoginReset: () -> Unit = {
+        navController.navigate(Screen.Login.route) {
+            popUpTo(navController.graph.id) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -29,7 +48,7 @@ fun AppNavHost(
                     }
                 },
                 onNavigateToHome = {
-                    navController.navigate(Screen.PendingProgress.route) {
+                    navController.navigate(Screen.Explore.route) {
                         popUpTo(Screen.Splash.route) { inclusive = true }
                     }
                 },
@@ -42,7 +61,7 @@ fun AppNavHost(
                     navController.navigate(Screen.Register.route)
                 },
                 onLoginSuccess = {
-                    navController.navigate(Screen.PendingProgress.route) {
+                    navController.navigate(Screen.Explore.route) {
                         popUpTo(Screen.Login.route) { inclusive = true }
                     }
                 },
@@ -55,20 +74,32 @@ fun AppNavHost(
                     navController.popBackStack()
                 },
                 onRegisterSuccess = {
-                    navController.navigate(Screen.PendingProgress.route) {
+                    navController.navigate(Screen.Explore.route) {
                         popUpTo(Screen.Login.route) { inclusive = true }
                     }
                 },
             )
         }
 
-        composable(Screen.PendingProgress.route) {
+        composable(Screen.Explore.route) {
             PendingProgressScreen(
-                onLoggedOut = {
-                    navController.navigate(Screen.Login.route) {
-                        popUpTo(Screen.PendingProgress.route) { inclusive = true }
-                    }
-                },
+                section = PendingSection.EXPLORE,
+                onNavigateToProfile = navigateToProfileTab,
+                onLoggedOut = navigateToLoginReset,
+            )
+        }
+
+        composable(Screen.Trips.route) {
+            PendingProgressScreen(
+                section = PendingSection.TRIPS,
+                onNavigateToProfile = navigateToProfileTab,
+                onLoggedOut = navigateToLoginReset,
+            )
+        }
+
+        composable(Screen.Profile.route) {
+            ProfileScreen(
+                onLoggedOut = navigateToLoginReset,
             )
         }
     }

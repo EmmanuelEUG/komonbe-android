@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,16 +20,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,10 +49,10 @@ import com.emma.proyects.komonbe.features.auth.domain.entities.User
 import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
 import com.emma.proyects.komonbe.features.auth.domain.entities.Vehicle
 import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErrorBanner
+import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBePrimaryButton
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilGrecaBorder
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternBackground
 import com.emma.proyects.komonbe.features.auth.presentation.viewmodels.PendingProgressViewModel
-import com.emma.proyects.komonbe.ui.theme.AlertRed
 import com.emma.proyects.komonbe.ui.theme.HighlandMist
 import com.emma.proyects.komonbe.ui.theme.IndigoMaya
 import com.emma.proyects.komonbe.ui.theme.IndigoMayaLight
@@ -74,9 +69,28 @@ import com.emma.proyects.komonbe.ui.theme.SurfaceCard
 import com.emma.proyects.komonbe.ui.theme.TextileLilac
 import com.emma.proyects.komonbe.ui.theme.ZinacantanPurple
 
+enum class PendingSection(
+    val title: String,
+    val subtitle: String,
+    val description: String,
+) {
+    EXPLORE(
+        title = "KomonBe • Explorar",
+        subtitle = "Módulo de mapas en desarrollo",
+        description = "Próximamente aquí verás el mapa interactivo de rutas en tiempo real con PostGIS.",
+    ),
+    TRIPS(
+        title = "KomonBe • Mis Viajes",
+        subtitle = "Módulo de reservas y CoDi en desarrollo",
+        description = "Próximamente aquí gestionarás reservas activas, abordajes y cobros QR CoDi.",
+    ),
+}
+
 @Composable
 fun PendingProgressScreen(
+    onNavigateToProfile: () -> Unit,
     onLoggedOut: () -> Unit,
+    section: PendingSection = PendingSection.EXPLORE,
     viewModel: PendingProgressViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -89,8 +103,9 @@ fun PendingProgressScreen(
 
     PendingProgressContent(
         uiState = uiState,
+        section = section,
         onRefreshSession = viewModel::verifySessionWithBackend,
-        onLogout = viewModel::logout,
+        onNavigateToProfile = onNavigateToProfile,
     )
 }
 
@@ -98,8 +113,9 @@ fun PendingProgressScreen(
 @Composable
 fun PendingProgressContent(
     uiState: PendingProgressUIState,
+    section: PendingSection = PendingSection.EXPLORE,
     onRefreshSession: () -> Unit,
-    onLogout: () -> Unit,
+    onNavigateToProfile: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
@@ -113,12 +129,12 @@ fun PendingProgressContent(
                     title = {
                         Column {
                             Text(
-                                text = "KomonBe • Sesión Activa",
+                                text = section.title,
                                 style = MaterialTheme.typography.titleLarge,
                                 color = ObsidianInk,
                             )
                             Text(
-                                text = "Avance de implementación MVP",
+                                text = section.subtitle,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MountainSlate,
                             )
@@ -141,33 +157,6 @@ fun PendingProgressContent(
                 TzotzilGrecaBorder()
             }
         },
-        bottomBar = {
-            Surface(color = SurfaceCard, shadowElevation = 8.dp) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onLogout,
-                        enabled = !uiState.isLoading,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.5.dp, AlertRed),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp),
-                    ) {
-                        Text(
-                            text = "Cerrar sesión",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-        },
     ) { innerPadding ->
         TzotzilPatternBackground(
             modifier = Modifier.padding(innerPadding),
@@ -179,6 +168,19 @@ fun PendingProgressContent(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                Surface(
+                    color = IndigoMayaLight,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = section.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnIndigoMayaContainer,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
+
                 uiState.user?.let { user ->
                     AuthenticatedUserCard(
                         user = user,
@@ -190,6 +192,11 @@ fun PendingProgressContent(
                 }
 
                 RoadmapModulesCard()
+
+                KomonBePrimaryButton(
+                    text = "Ir a Mi Cuenta",
+                    onClick = onNavigateToProfile,
+                )
             }
         }
     }
@@ -203,12 +210,7 @@ private fun AuthenticatedUserCard(
     statusMessage: String?,
     error: String?,
 ) {
-    val initials = user.fullName
-        .split(" ")
-        .filter { it.isNotBlank() }
-        .take(2)
-        .joinToString("") { it.first().uppercaseChar().toString() }
-        .ifEmpty { "KB" }
+    val initials = user.initials()
 
     Surface(
         color = SurfaceCard,
@@ -363,10 +365,10 @@ private fun RoadmapModulesCard() {
                 completed = false,
             )
             RoadmapRow(
-                icon = Icons.Outlined.Person,
+                icon = Icons.Outlined.CheckCircle,
                 title = "ProfileScreen y Notificaciones Push FCM",
-                subtitle = "Gestión de cuenta y alertas bilaterales",
-                completed = false,
+                subtitle = "Mi Cuenta, edición de vehículo (/vehicle) y preferencias FCM",
+                completed = true,
             )
         }
     }
@@ -443,7 +445,7 @@ private fun PendingProgressPreview() {
                 statusMessage = "Token JWT autenticado con Ktor (/api/v1/users/me)",
             ),
             onRefreshSession = {},
-            onLogout = {},
+            onNavigateToProfile = {},
         )
     }
 }

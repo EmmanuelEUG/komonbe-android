@@ -1,8 +1,15 @@
 package com.emma.proyects.komonbe.core.navigation
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.graphics.vector.ImageVector
+
 sealed class Screen(
     val route: String,
     val title: String,
+    val icon: ImageVector? = null,
 ) {
     data object Splash : Screen(
         route = "splash",
@@ -19,8 +26,26 @@ sealed class Screen(
         title = "Crear cuenta",
     )
 
-    data object PendingProgress : Screen(
-        route = "pending_progress",
-        title = "Avance MVP",
+    data object Explore : Screen(
+        route = "explore",
+        title = "Explorar",
+        icon = Icons.Outlined.Search,
     )
+
+    data object Trips : Screen(
+        route = "trips",
+        title = "Mis Viajes",
+        icon = Icons.Outlined.ConfirmationNumber,
+    )
+
+    data object Profile : Screen(
+        route = "profile",
+        title = "Mi Cuenta",
+        icon = Icons.Outlined.Person,
+    )
+
+    companion object {
+        val bottomNavItems: List<Screen> = listOf(Explore, Trips, Profile)
+        val bottomNavRoutes: Set<String> = bottomNavItems.mapTo(mutableSetOf()) { it.route }
+    }
 }
