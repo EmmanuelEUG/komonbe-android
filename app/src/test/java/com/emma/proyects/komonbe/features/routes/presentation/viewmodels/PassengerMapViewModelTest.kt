@@ -1,0 +1,166 @@
+package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
+
+import com.emma.proyects.komonbe.core.network.ApiException
+import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
+import com.emma.proyects.komonbe.features.routes.domain.entities.RouteMatch
+import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
+import com.emma.proyects.komonbe.features.routes.domain.usecases.SearchRoutesUseCase
+import com.emma.proyects.komonbe.features.routes.presentation.screens.MapPointTarget
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PassengerMapViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private lateinit var routesRepository: RoutesRepository
+    private lateinit var viewModel: PassengerMapViewModel
+
+    private val sampleMatch = RouteMatch(
+        routeId = 7,
+        driverName = "Luis Hernández",
+        vehicleLabel = "Chevrolet Aveo • DSK-712-B",
+        originName = "Parque Central",
+        destinationName = "Suchiapa",
+        encodedPolyline = "",
+        routePath = emptyList(),
+        departureTime = "2026-12-02T12:30:00Z",
+        estimatedPickupTime = "2026-12-02T12:36:00Z",
+        estimatedDropoffTime = "2026-12-02T12:54:00Z",
+        pickupPoint = LatLngPoint(16.7590, -93.1440),
+        dropoffPoint = LatLngPoint(16.7375, -93.1535),
+        walkToPickupMeters = 185,
+        walkFromDropoffMeters = 90,
+        subDistanceKm = 12.5,
+        availableSeats = 3,
+        driverContribution = 16.90,
+        serviceFee = 1.69,
+        totalSeatPrice = 18.59,
+    )
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(dispatcher)
+        routesRepository = mockk()
+        viewModel = PassengerMapViewModel(SearchRoutesUseCase(routesRepository))
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `onMapTapped updates origin first and toggles activePointTarget to destination`() {
+        val pickedOrigin = LatLngPoint(16.7511, -93.1122)
+        viewModel.onMapTapped(pickedOrigin)
+
+        val state = viewModel.uiState.value
+        assertEquals(pickedOrigin, state.originPoint)
+        assertTrue(state.originLabel.startsWith("Punto A"))
+        assertEquals(MapPointTarget.DESTINATION, state.activePointTarget)
+    }
+
+    @Test
+    fun `swapOriginAndDestination exchanges origin and destination cleanly`() {
+        val before = viewModel.uiState.value
+        viewModel.swapOriginAndDestination()
+        val after = viewModel.uiState.value
+
+        assertEquals(before.destinationLabel, after.originLabel)
+        assertEquals(before.destinationPoint, after.originPoint)
+        assertEquals(before.originLabel, after.destinationLabel)
+        assertEquals(before.originPoint, after.destinationPoint)
+    }
+
+    @Test
+    fun `searchRoutes stops client-side if origin and destination match`() = runTest(dispatcher) {
+        val samePoint = LatLngPoint(16.7530, -93.1157)
+        viewModel.selectPointTarget(MapPointTarget.ORIGIN)
+        viewModel.onMapTapped(samePoint)
+        viewModel.selectPointTarget(MapPointTarget.DESTINATION)
+        viewModel.onMapTapped(samePoint)
+
+        viewModel.searchRoutes()
+        advanceUntilIdle()
+
+        assertEquals(
+            "El punto de origen (A) y destino (B) deben ser distintos",
+            viewModel.uiState.value.error,
+        )
+        coVerify(exactly = 0) { routesRepository.searchRoutes(any()) }
+    }
+
+    @Test
+    fun `searchRoutes populates results and selects first match on success`() = runTest(dispatcher) {
+        coEvery { routesRepository.searchRoutes(any()) } returns Result.success(listOf(sampleMatch))
+
+        viewModel.searchRoutes()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertTrue(state.hasSearched)
+        assertEquals(listOf(sampleMatch), state.results)
+        assertEquals(sampleMatch, state.selectedMatch)
+        assertNull(state.error)
+    }
+
+    @Test
+    fun `expandWalkRadiusAndRetry increases radius from 500 to 1000 and searches again`() =
+        runTest(dispatcher) {
+            coEvery { routesRepository.searchRoutes(any()) } returnsMany listOf(
+                Result.success(emptyList()),
+                Result.success(listOf(sampleMatch)),
+            )
+
+            viewModel.searchRoutes()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.results.isEmpty())
+
+            viewModel.expandWalkRadiusAndRetry()
+            advanceUntilIdle()
+
+            assertEquals(1000, viewModel.uiState.value.maxWalkMeters)
+            assertEquals(1, viewModel.uiState.value.results.size)
+            coVerify(exactly = 2) { routesRepository.searchRoutes(any()) }
+        }
+
+    @Test
+    fun `searchRoutes exposes API error cleanly`() = runTest(dispatcher) {
+        coEvery { routesRepository.searchRoutes(any()) } returns Result.failure(
+            ApiException(code = "NETWORK_IO_ERROR", message = "Error de red"),
+        )
+
+        viewModel.searchRoutes()
+        advanceUntilIdle()
+
+        assertEquals("Error de red", viewModel.uiState.value.error)
+        assertTrue(viewModel.uiState.value.results.isEmpty())
+    }
+
+    @Test
+    fun `onReservePreviewClick populates infoNotice cleanly`() {
+        viewModel.onReservePreviewClick(sampleMatch)
+        assertTrue(viewModel.uiState.value.infoNotice.orEmpty().contains("12.5 km"))
+        assertTrue(viewModel.uiState.value.infoNotice.orEmpty().contains("$18.59"))
+
+        viewModel.dismissInfoNotice()
+        assertNull(viewModel.uiState.value.infoNotice)
+    }
+}

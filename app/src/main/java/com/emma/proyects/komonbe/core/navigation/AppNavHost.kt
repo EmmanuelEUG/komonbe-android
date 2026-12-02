@@ -11,6 +11,7 @@ import com.emma.proyects.komonbe.features.auth.presentation.screens.PendingSecti
 import com.emma.proyects.komonbe.features.auth.presentation.screens.ProfileScreen
 import com.emma.proyects.komonbe.features.auth.presentation.screens.RegisterScreen
 import com.emma.proyects.komonbe.features.auth.presentation.screens.SplashScreen
+import com.emma.proyects.komonbe.features.routes.presentation.screens.ExploreScreen
 
 @Composable
 fun AppNavHost(
@@ -82,8 +83,7 @@ fun AppNavHost(
         }
 
         composable(Screen.Explore.route) {
-            PendingProgressScreen(
-                section = PendingSection.EXPLORE,
+            ExploreScreen(
                 onNavigateToProfile = navigateToProfileTab,
                 onLoggedOut = navigateToLoginReset,
             )

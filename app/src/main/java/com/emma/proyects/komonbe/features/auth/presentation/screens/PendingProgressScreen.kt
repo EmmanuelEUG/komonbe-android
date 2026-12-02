@@ -353,9 +353,15 @@ private fun RoadmapModulesCard() {
                 completed = true,
             )
             RoadmapRow(
+                icon = Icons.Outlined.CheckCircle,
+                title = "PassengerMapScreen (Mapa y búsqueda PostGIS)",
+                subtitle = "Mapa OSM, filtros de caminata/horario y búsqueda en /api/v1/routes/search",
+                completed = true,
+            )
+            RoadmapRow(
                 icon = Icons.Outlined.Map,
-                title = "DriverMapScreen & PassengerMapScreen",
-                subtitle = "Publicación de rutas y búsqueda geoespacial PostGIS",
+                title = "DriverMapScreen (Publicación de ruta conductor)",
+                subtitle = "Preview TCO y publicación en /api/v1/routes",
                 completed = false,
             )
             RoadmapRow(
