@@ -1,0 +1,33 @@
+# IDE
+.idea/
+*.iml
+
+# Gradle & Build
+.gradle/
+.kotlin/
+build/
+/build
+app/build/
+captures/
+.externalNativeBuild
+.cxx
+
+# Local config & Secrets
+local.properties
+*.pem
+*.key
+*.jks
+*.keystore
+.env
+*.env.local
+google-services.json
+firebase-service-account*.json
+
+# Artifacts
+*.apk
+*.aab
+app/release/
+
+# OS
+.DS_Store
+Thumbs.db
