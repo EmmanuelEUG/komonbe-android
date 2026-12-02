@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,7 +44,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -67,6 +64,7 @@ import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErr
 import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBePrimaryButton
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilGrecaBorder
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternBackground
+import com.emma.proyects.komonbe.features.auth.presentation.components.VehicleFormCard
 import com.emma.proyects.komonbe.features.auth.presentation.components.authTextFieldColors
 import com.emma.proyects.komonbe.features.auth.presentation.viewmodels.RegisterViewModel
 import com.emma.proyects.komonbe.ui.theme.HighlandMist
@@ -74,7 +72,6 @@ import com.emma.proyects.komonbe.ui.theme.InactiveCardBorder
 import com.emma.proyects.komonbe.ui.theme.IndigoMaya
 import com.emma.proyects.komonbe.ui.theme.IndigoMayaLight
 import com.emma.proyects.komonbe.ui.theme.KomonBeTheme
-import com.emma.proyects.komonbe.ui.theme.LightThreadOutline
 import com.emma.proyects.komonbe.ui.theme.MountainSlate
 import com.emma.proyects.komonbe.ui.theme.ObsidianInk
 import com.emma.proyects.komonbe.ui.theme.OnIndigoMayaContainer
@@ -421,180 +418,6 @@ private fun LabeledFormField(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp),
         )
-    }
-}
-
-@Composable
-private fun VehicleFormCard(
-    brand: String,
-    model: String,
-    plates: String,
-    passengerCapacity: Int,
-    fieldErrors: Map<String, String>,
-    onBrandChange: (String) -> Unit,
-    onModelChange: (String) -> Unit,
-    onPlatesChange: (String) -> Unit,
-    onCapacitySelected: (Int) -> Unit,
-    onSubmit: () -> Unit,
-) {
-    Surface(
-        color = SurfaceCard,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, LightThreadOutline),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = "Datos básicos de tu vehículo",
-                style = MaterialTheme.typography.titleMedium,
-                color = ObsidianInk,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedTextField(
-                    value = brand,
-                    onValueChange = onBrandChange,
-                    label = { Text("Marca") },
-                    placeholder = { Text("Nissan") },
-                    singleLine = true,
-                    isError = fieldErrors["vehicle.brand"] != null,
-                    supportingText = fieldErrors["vehicle.brand"]?.let { err ->
-                        { Text(text = err, style = MaterialTheme.typography.labelSmall) }
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Next,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = authTextFieldColors(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 56.dp),
-                )
-
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = onModelChange,
-                    label = { Text("Modelo") },
-                    placeholder = { Text("Versa 2022") },
-                    singleLine = true,
-                    isError = fieldErrors["vehicle.model"] != null,
-                    supportingText = fieldErrors["vehicle.model"]?.let { err ->
-                        { Text(text = err, style = MaterialTheme.typography.labelSmall) }
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Next,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = authTextFieldColors(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 56.dp),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                OutlinedTextField(
-                    value = plates,
-                    onValueChange = onPlatesChange,
-                    label = { Text("Placas") },
-                    placeholder = { Text("DSK-892-A") },
-                    singleLine = true,
-                    isError = fieldErrors["vehicle.plates"] != null,
-                    supportingText = fieldErrors["vehicle.plates"]?.let { err ->
-                        { Text(text = err, style = MaterialTheme.typography.labelSmall) }
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Characters,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = authTextFieldColors(),
-                    modifier = Modifier
-                        .weight(0.84f)
-                        .heightIn(min = 56.dp),
-                )
-
-                Column(
-                    modifier = Modifier.weight(1.16f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "Asientos de pasajeros:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MountainSlate,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        (1..4).forEach { seats ->
-                            CapacityCircleChip(
-                                seats = seats,
-                                selected = passengerCapacity == seats,
-                                onClick = { onCapacitySelected(seats) },
-                            )
-                        }
-                    }
-                    fieldErrors["vehicle.passengerCapacity"]?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = "La capacidad define el prorrateo colaborativo.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MountainSlate,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CapacityCircleChip(
-    seats: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 36.dp, minHeight = 48.dp)
-            .clip(CircleShape)
-            .semantics { this.selected = selected }
-            .clickable(role = Role.RadioButton, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = if (selected) IndigoMaya else SurfaceCard,
-            border = if (selected) null else BorderStroke(1.dp, LightThreadOutline),
-            modifier = Modifier.size(34.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = seats.toString(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) Color.White else ObsidianInk,
-                )
-            }
-        }
     }
 }
 
