@@ -25,8 +25,11 @@ import javax.inject.Singleton
 import kotlin.math.min
 
 /**
+ * POR IMPLEMENTAR (DESHABILITADO EN RUNTIME):
  * Persistent JWT-authenticated WebSocket client receiving in-app push events and broadcasting
  * or consuming live driver GPS telemetry over OkHttp.
+ * Permanece desacoplado de MainAppViewModel mientras Push Notifications y GPS en vivo
+ * operan vía Firebase Cloud Messaging (FCM) y Firebase Realtime Database.
  */
 @Singleton
 class KomonBeWebSocketClient @Inject constructor(

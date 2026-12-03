@@ -3,6 +3,7 @@ package com.emma.proyects.komonbe.core.realtime
 import com.emma.proyects.komonbe.core.network.BaseUrlResolver
 
 /**
+ * POR IMPLEMENTAR (DESHABILITADO EN RUNTIME):
  * Resolves the REST BASE_URL into the authenticated KomonBe WebSocket endpoint URL.
  */
 object WebSocketUrlResolver {

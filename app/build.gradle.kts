@@ -8,6 +8,10 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
+if (project.layout.projectDirectory.file("google-services.json").asFile.exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 val localPropertiesText = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties"))
     .asText
     .orElse("")
@@ -81,6 +85,11 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.osmdroid.android)
+
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.database)
+    implementation(libs.zxing.core)
 
     implementation(libs.hilt.android)
     implementation(libs.androidx.hilt.compose)
