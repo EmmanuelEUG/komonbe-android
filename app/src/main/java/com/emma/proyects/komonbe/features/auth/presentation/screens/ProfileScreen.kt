@@ -626,13 +626,13 @@ private fun PreferencesAndCodiCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Notificaciones Push (FCM)",
+                        text = "Notificaciones en tiempo real",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = ObsidianInk,
                     )
                     Text(
-                        text = "Avisos de abordaje y pagos recibidos",
+                        text = "Avisos en vivo (WebSocket + Push) de abordajes y pagos",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MountainSlate,
                     )

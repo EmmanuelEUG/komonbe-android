@@ -372,8 +372,8 @@ private fun RoadmapModulesCard() {
             )
             RoadmapRow(
                 icon = Icons.Outlined.CheckCircle,
-                title = "ProfileScreen y Notificaciones Push FCM",
-                subtitle = "Mi Cuenta, edición de vehículo (/vehicle) y preferencias FCM",
+                title = "ProfileScreen y WebSocket Tiempo Real",
+                subtitle = "Mi Cuenta, canal WSS /ws/komonbe (Push + GPS en vivo) y preferencias",
                 completed = true,
             )
         }
