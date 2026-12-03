@@ -2,12 +2,14 @@ package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
+import com.emma.proyects.komonbe.features.bookings.domain.entities.CreateBookingParams
+import com.emma.proyects.komonbe.features.bookings.domain.usecases.ReserveSeatUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.PlacePreset
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteMatch
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteSearchFilter
 import com.emma.proyects.komonbe.features.routes.domain.usecases.SearchRoutesUseCase
-import com.emma.proyects.komonbe.features.routes.domain.utils.RouteFormatters
 import com.emma.proyects.komonbe.features.routes.presentation.screens.MapPointTarget
 import com.emma.proyects.komonbe.features.routes.presentation.screens.PassengerMapUIState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,6 +28,8 @@ import javax.inject.Inject
 @HiltViewModel
 class PassengerMapViewModel @Inject constructor(
     private val searchRoutesUseCase: SearchRoutesUseCase,
+    private val reserveSeatUseCase: ReserveSeatUseCase,
+    private val deviceLocationHelper: DeviceLocationHelper,
 ) : ViewModel() {
 
     private val initialTargetTime = LocalTime.now().plusHours(2)
@@ -129,7 +133,19 @@ class PassengerMapViewModel @Inject constructor(
     }
 
     fun onCenterMapClick() {
-        _uiState.update { it.copy(cameraFocusTrigger = it.cameraFocusTrigger + 1) }
+        val sample = deviceLocationHelper.getLastKnownSample()
+        if (sample != null && _uiState.value.activePointTarget == MapPointTarget.ORIGIN) {
+            _uiState.update {
+                it.copy(
+                    originPoint = sample.point,
+                    originLabel = "Mi ubicación actual",
+                    cameraFocusTrigger = it.cameraFocusTrigger + 1,
+                    error = null,
+                )
+            }
+        } else {
+            _uiState.update { it.copy(cameraFocusTrigger = it.cameraFocusTrigger + 1) }
+        }
     }
 
     fun selectRoute(routeId: Int) {
@@ -152,12 +168,67 @@ class PassengerMapViewModel @Inject constructor(
         searchRoutes()
     }
 
-    fun onReservePreviewClick(match: RouteMatch) {
+    fun openTripDetailSheet(match: RouteMatch) {
         _uiState.update {
             it.copy(
-                infoNotice = "Siguiente avance: Detalle de subtramo (${RouteFormatters.formatKm(match.subDistanceKm)}) y reserva por ${RouteFormatters.formatMxn(match.totalSeatPrice)} MXN al abordar.",
+                selectedRouteId = match.routeId,
+                detailMatch = match,
+                reservationError = null,
+                error = null,
             )
         }
+    }
+
+    fun dismissTripDetailSheet() {
+        if (_uiState.value.isReserving) return
+        _uiState.update {
+            it.copy(
+                detailMatch = null,
+                reservationError = null,
+            )
+        }
+    }
+
+    fun confirmReservation() {
+        val snapshot = _uiState.value
+        val match = snapshot.detailMatch ?: return
+        if (snapshot.isReserving) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isReserving = true, reservationError = null) }
+            val result = reserveSeatUseCase(
+                CreateBookingParams(
+                    routeId = match.routeId,
+                    pickupPoint = match.pickupPoint,
+                    dropoffPoint = match.dropoffPoint,
+                    pickupLabel = snapshot.originLabel,
+                    dropoffLabel = snapshot.destinationLabel,
+                ),
+            )
+            _uiState.update { state ->
+                result.fold(
+                    onSuccess = { booking ->
+                        state.copy(
+                            isReserving = false,
+                            detailMatch = null,
+                            reservationError = null,
+                            createdBooking = booking,
+                            infoNotice = "Asiento reservado (#${booking.bookingId}). Pagas al abordar con QR CoDi.",
+                        )
+                    },
+                    onFailure = { throwable ->
+                        state.copy(
+                            isReserving = false,
+                            reservationError = throwable.message ?: "No se pudo completar la reserva",
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    fun consumeCreatedBooking() {
+        _uiState.update { it.copy(createdBooking = null) }
     }
 
     fun dismissInfoNotice() {
@@ -167,6 +238,12 @@ class PassengerMapViewModel @Inject constructor(
     fun searchRoutes() {
         val snapshot = _uiState.value
         if (snapshot.isLoading) return
+        if (snapshot.originPoint == snapshot.destinationPoint) {
+            _uiState.update {
+                it.copy(error = "El punto de origen (A) y destino (B) deben ser distintos")
+            }
+            return
+        }
 
         val desiredArrivalIso = buildNextArrivalInstantIso(
             hour = snapshot.desiredHour,

@@ -359,21 +359,21 @@ private fun RoadmapModulesCard() {
                 completed = true,
             )
             RoadmapRow(
-                icon = Icons.Outlined.Map,
+                icon = Icons.Outlined.CheckCircle,
                 title = "DriverMapScreen (Publicación de ruta conductor)",
                 subtitle = "Preview TCO y publicación en /api/v1/routes",
-                completed = false,
-            )
-            RoadmapRow(
-                icon = Icons.Outlined.QrCode2,
-                title = "TripDetail, Reservas y Cobro QR CoDi",
-                subtitle = "Prorrateo por subtramo y pasarela api.pey",
-                completed = false,
+                completed = true,
             )
             RoadmapRow(
                 icon = Icons.Outlined.CheckCircle,
-                title = "ProfileScreen y WebSocket Tiempo Real",
-                subtitle = "Mi Cuenta, canal WSS /ws/komonbe (Push + GPS en vivo) y preferencias",
+                title = "TripDetail, Reservas y Cobro QR CoDi",
+                subtitle = "Prorrateo por subtramo, ZXing QR y pasarela api.pey",
+                completed = true,
+            )
+            RoadmapRow(
+                icon = Icons.Outlined.CheckCircle,
+                title = "ProfileScreen, Push FCM y GPS Realtime Firebase",
+                subtitle = "Notificaciones FCM, monitoreo GPS Firebase y WebSocket guardado como por implementar",
                 completed = true,
             )
         }

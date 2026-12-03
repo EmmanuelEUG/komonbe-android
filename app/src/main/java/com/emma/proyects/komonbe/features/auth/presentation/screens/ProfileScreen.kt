@@ -95,6 +95,7 @@ import com.emma.proyects.komonbe.ui.theme.ZinacantanPurple
 fun ProfileScreen(
     onLoggedOut: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToTrips: (() -> Unit)? = null,
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -116,7 +117,13 @@ fun ProfileScreen(
         onEditCapacitySelected = viewModel::onEditCapacitySelected,
         onSaveVehicle = viewModel::saveVehicleChanges,
         onPushToggle = viewModel::onPushNotificationsToggle,
-        onTripHistoryClick = viewModel::onTripHistoryClick,
+        onTripHistoryClick = {
+            if (onNavigateToTrips != null) {
+                onNavigateToTrips()
+            } else {
+                viewModel.onTripHistoryClick()
+            }
+        },
         onDismissStatusMessage = viewModel::clearStatusMessage,
         onLogout = viewModel::logout,
         modifier = modifier,

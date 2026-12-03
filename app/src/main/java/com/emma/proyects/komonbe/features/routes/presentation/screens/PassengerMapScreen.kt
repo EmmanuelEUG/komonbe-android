@@ -1,5 +1,8 @@
 package com.emma.proyects.komonbe.features.routes.presentation.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -9,19 +12,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,8 +43,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -62,6 +59,7 @@ import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,10 +71,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -93,7 +87,11 @@ import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.PlacePreset
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteMatch
 import com.emma.proyects.komonbe.features.routes.domain.utils.RouteFormatters
+import com.emma.proyects.komonbe.features.routes.presentation.components.CompactFilterPill
 import com.emma.proyects.komonbe.features.routes.presentation.components.KomonBeMapView
+import com.emma.proyects.komonbe.features.routes.presentation.components.PlacePresetsRow
+import com.emma.proyects.komonbe.features.routes.presentation.components.PointSelectorField
+import com.emma.proyects.komonbe.features.routes.presentation.components.TripDetailSheet
 import com.emma.proyects.komonbe.features.routes.presentation.viewmodels.PassengerMapViewModel
 import com.emma.proyects.komonbe.ui.theme.AlertRed
 import com.emma.proyects.komonbe.ui.theme.HighlandMist
@@ -109,11 +107,27 @@ import com.emma.proyects.komonbe.ui.theme.SurfaceCard
 
 @Composable
 fun PassengerMapScreen(
+    onNavigateToTrips: () -> Unit,
     onNavigateToProfile: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PassengerMapViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.onCenterMapClick()
+        }
+    }
+
+    LaunchedEffect(uiState.createdBooking?.bookingId) {
+        if (uiState.createdBooking != null) {
+            viewModel.consumeCreatedBooking()
+            onNavigateToTrips()
+        }
+    }
 
     PassengerMapContent(
         uiState = uiState,
@@ -124,15 +138,30 @@ fun PassengerMapScreen(
         onArrivalTimeSelected = viewModel::onArrivalTimeSelected,
         onWalkRadiusSelected = viewModel::onWalkRadiusSelected,
         onSeatsSelected = viewModel::onSeatsSelected,
-        onCenterMapClick = viewModel::onCenterMapClick,
+        onCenterMapClick = {
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            viewModel.onCenterMapClick()
+        },
         onSearchClick = viewModel::searchRoutes,
         onExpandRadiusClick = viewModel::expandWalkRadiusAndRetry,
         onSelectRoute = viewModel::selectRoute,
-        onReserveClick = viewModel::onReservePreviewClick,
+        onReserveClick = viewModel::openTripDetailSheet,
         onDismissNotice = viewModel::dismissInfoNotice,
         onNavigateToProfile = onNavigateToProfile,
         modifier = modifier,
     )
+
+    uiState.detailMatch?.let { match ->
+        TripDetailSheet(
+            match = match,
+            originLabel = uiState.originLabel,
+            destinationLabel = uiState.destinationLabel,
+            isReserving = uiState.isReserving,
+            reservationError = uiState.reservationError,
+            onDismiss = viewModel::dismissTripDetailSheet,
+            onConfirmReserve = viewModel::confirmReservation,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -404,34 +433,12 @@ private fun FloatingPassengerSearchCard(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                    ) {
-                        items(uiState.presets, key = { it.label }) { preset ->
-                            val isSelectedOrigin = preset.label == uiState.originLabel
-                            val isSelectedDest = preset.label == uiState.destinationLabel
-                            Surface(
-                                color = when {
-                                    isSelectedOrigin -> JadeLight
-                                    isSelectedDest -> IndigoMayaLight
-                                    else -> HighlandMist
-                                },
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.dp, LightThreadOutline),
-                                modifier = Modifier.clickable { onSelectPreset(preset) },
-                            ) {
-                                Text(
-                                    text = preset.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ObsidianInk,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                    }
+                    PlacePresetsRow(
+                        presets = uiState.presets,
+                        originLabel = uiState.originLabel,
+                        destinationLabel = uiState.destinationLabel,
+                        onSelectPreset = onSelectPreset,
+                    )
 
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -528,92 +535,6 @@ private fun FloatingPassengerSearchCard(
             }
         }
     }
-}
-
-@Composable
-private fun PointSelectorField(
-    pointTag: String,
-    dotColor: Color,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = HighlandMist,
-        shape = RoundedCornerShape(12.dp),
-        border = if (selected) {
-            BorderStroke(1.5.dp, IndigoMaya)
-        } else {
-            BorderStroke(1.dp, LightThreadOutline)
-        },
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics {
-                contentDescription = "Punto $pointTag: $label"
-            },
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(dotColor),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = ObsidianInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactFilterPill(
-    icon: ImageVector,
-    text: String,
-    onClick: () -> Unit,
-) {
-    FilterChip(
-        selected = false,
-        onClick = onClick,
-        leadingIcon = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MountainSlate,
-                modifier = Modifier.size(16.dp),
-            )
-        },
-        label = {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                color = ObsidianInk,
-                maxLines = 1,
-                softWrap = false,
-            )
-        },
-        shape = RoundedCornerShape(50),
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = SurfaceCard,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = false,
-            borderColor = LightThreadOutline,
-        ),
-    )
 }
 
 @Composable

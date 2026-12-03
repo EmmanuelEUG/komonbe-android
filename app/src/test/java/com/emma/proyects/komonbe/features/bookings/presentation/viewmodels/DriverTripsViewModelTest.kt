@@ -1,0 +1,160 @@
+package com.emma.proyects.komonbe.features.bookings.presentation.viewmodels
+
+import com.emma.proyects.komonbe.core.firebase.FirebasePushManager
+import com.emma.proyects.komonbe.core.firebase.InAppPushNotification
+import com.emma.proyects.komonbe.core.firebase.LiveGpsRepository
+import com.emma.proyects.komonbe.core.location.DeviceGpsSample
+import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
+import com.emma.proyects.komonbe.features.routes.domain.entities.DriverPassengerBooking
+import com.emma.proyects.komonbe.features.routes.domain.entities.DriverRouteWithBookings
+import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
+import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
+import com.emma.proyects.komonbe.features.routes.domain.entities.TripRoute
+import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
+import com.emma.proyects.komonbe.features.routes.domain.usecases.GetDriverRoutesUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.UpdateRouteStatusUseCase
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.runs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DriverTripsViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private lateinit var routesRepository: RoutesRepository
+    private lateinit var deviceLocationHelper: DeviceLocationHelper
+    private lateinit var liveGpsRepository: LiveGpsRepository
+    private lateinit var firebasePushManager: FirebasePushManager
+
+    private val baseRoute = TripRoute(
+        id = 12,
+        driverId = 1,
+        driverName = "Emmanuel",
+        vehicleLabel = "Nissan Versa",
+        originName = "Parque Central",
+        destinationName = "Suchiapa",
+        encodedPolyline = "",
+        routePath = listOf(LatLngPoint(16.7530, -93.1157)),
+        distanceKm = 20.0,
+        durationSeconds = 1800,
+        departureTime = "2026-12-03T12:50:00Z",
+        estimatedArrivalTime = "2026-12-03T13:35:00Z",
+        totalSeatsOffered = 4,
+        availableSeats = 3,
+        fullRouteDriverContribution = 27.04,
+        fullRouteServiceFee = 2.70,
+        fullRouteSeatPrice = 29.74,
+        status = RouteStatus.ACTIVE,
+    )
+
+    private val entryActive = DriverRouteWithBookings(
+        route = baseRoute,
+        passengers = listOf(
+            DriverPassengerBooking(
+                bookingId = 45,
+                passengerName = "Ana López",
+                pickupLabel = "Parque Central",
+                dropoffLabel = "Plaza Cristal",
+                pickupPoint = LatLngPoint(16.7530, -93.1157),
+                dropoffPoint = LatLngPoint(16.7544, -93.1490),
+                subDistanceKm = 12.5,
+                driverContribution = 16.90,
+                totalAmount = 18.59,
+                status = "RESERVED",
+            ),
+        ),
+    )
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(dispatcher)
+        routesRepository = mockk()
+        deviceLocationHelper = mockk {
+            every { getLastKnownSample() } returns DeviceGpsSample(
+                point = LatLngPoint(16.7530, -93.1157),
+                speedKmh = 35.0,
+                headingDeg = 120.0,
+            )
+            every { observeGpsSamples(any(), any()) } returns flowOf(
+                DeviceGpsSample(LatLngPoint(16.7400, -93.1100), 40.0, 140.0),
+            )
+        }
+        liveGpsRepository = mockk {
+            coEvery { publishDriverLocation(any()) } just runs
+            coEvery { clearRouteLocation(any()) } just runs
+        }
+        firebasePushManager = mockk {
+            every { inAppNotifications } returns MutableSharedFlow<InAppPushNotification>()
+        }
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun createViewModel() = DriverTripsViewModel(
+        getDriverRoutesUseCase = GetDriverRoutesUseCase(routesRepository),
+        updateRouteStatusUseCase = UpdateRouteStatusUseCase(routesRepository),
+        deviceLocationHelper = deviceLocationHelper,
+        liveGpsRepository = liveGpsRepository,
+        firebasePushManager = firebasePushManager,
+    )
+
+    @Test
+    fun `startTrip transitions route to IN_PROGRESS and streams GPS to Firebase`() = runTest(dispatcher) {
+        val inProgressRoute = baseRoute.copy(status = RouteStatus.IN_PROGRESS)
+        val entryInProgress = entryActive.copy(route = inProgressRoute)
+
+        coEvery { routesRepository.getDriverActiveRoutes() } returnsMany listOf(
+            Result.success(listOf(entryActive)),
+            Result.success(listOf(entryInProgress)),
+        )
+        coEvery { routesRepository.updateRouteStatus(12, RouteStatus.IN_PROGRESS) } returns Result.success(inProgressRoute)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+        assertEquals(RouteStatus.ACTIVE, vm.uiState.value.activeRouteEntry?.route?.status)
+
+        vm.startTrip()
+        advanceUntilIdle()
+
+        assertEquals(RouteStatus.IN_PROGRESS, vm.uiState.value.activeRouteEntry?.route?.status)
+        coVerify(atLeast = 1) { liveGpsRepository.publishDriverLocation(match { it.routeId == 12 }) }
+    }
+
+    @Test
+    fun `completeTrip clears Firebase live route node and updates backend status`() = runTest(dispatcher) {
+        val inProgressRoute = baseRoute.copy(status = RouteStatus.IN_PROGRESS)
+        val completedRoute = baseRoute.copy(status = RouteStatus.COMPLETED)
+        coEvery { routesRepository.getDriverActiveRoutes() } returnsMany listOf(
+            Result.success(listOf(entryActive.copy(route = inProgressRoute))),
+            Result.success(emptyList()),
+        )
+        coEvery { routesRepository.updateRouteStatus(12, RouteStatus.COMPLETED) } returns Result.success(completedRoute)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.completeTrip()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { liveGpsRepository.clearRouteLocation(12) }
+        coVerify(exactly = 1) { routesRepository.updateRouteStatus(12, RouteStatus.COMPLETED) }
+    }
+}

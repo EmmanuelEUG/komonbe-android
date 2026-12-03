@@ -3,14 +3,16 @@ package com.emma.proyects.komonbe.core.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import com.emma.proyects.komonbe.features.auth.presentation.screens.LoginScreen
-import com.emma.proyects.komonbe.features.auth.presentation.screens.PendingProgressScreen
-import com.emma.proyects.komonbe.features.auth.presentation.screens.PendingSection
 import com.emma.proyects.komonbe.features.auth.presentation.screens.ProfileScreen
 import com.emma.proyects.komonbe.features.auth.presentation.screens.RegisterScreen
 import com.emma.proyects.komonbe.features.auth.presentation.screens.SplashScreen
+import com.emma.proyects.komonbe.features.bookings.presentation.screens.DriverCheckoutQrScreen
+import com.emma.proyects.komonbe.features.bookings.presentation.screens.TripsScreen
 import com.emma.proyects.komonbe.features.routes.presentation.screens.ExploreScreen
 
 @Composable
@@ -19,8 +21,8 @@ fun AppNavHost(
     modifier: Modifier = Modifier,
     startDestination: String = Screen.Splash.route,
 ) {
-    val navigateToProfileTab: () -> Unit = {
-        navController.navigate(Screen.Profile.route) {
+    val navigateToTab: (String) -> Unit = { targetRoute ->
+        navController.navigate(targetRoute) {
             popUpTo(Screen.Explore.route) {
                 saveState = true
             }
@@ -84,22 +86,33 @@ fun AppNavHost(
 
         composable(Screen.Explore.route) {
             ExploreScreen(
-                onNavigateToProfile = navigateToProfileTab,
-                onLoggedOut = navigateToLoginReset,
+                onNavigateToTrips = { navigateToTab(Screen.Trips.route) },
+                onNavigateToProfile = { navigateToTab(Screen.Profile.route) },
             )
         }
 
         composable(Screen.Trips.route) {
-            PendingProgressScreen(
-                section = PendingSection.TRIPS,
-                onNavigateToProfile = navigateToProfileTab,
-                onLoggedOut = navigateToLoginReset,
+            TripsScreen(
+                onOpenCheckoutQr = { bookingId ->
+                    navController.navigate(Screen.DriverQr.createRoute(bookingId))
+                },
+                onNavigateToExplore = { navigateToTab(Screen.Explore.route) },
+            )
+        }
+
+        composable(
+            route = Screen.DriverQr.route,
+            arguments = listOf(navArgument("bookingId") { type = NavType.IntType }),
+        ) {
+            DriverCheckoutQrScreen(
+                onNavigateBack = { navController.popBackStack() },
             )
         }
 
         composable(Screen.Profile.route) {
             ProfileScreen(
                 onLoggedOut = navigateToLoginReset,
+                onNavigateToTrips = { navigateToTab(Screen.Trips.route) },
             )
         }
     }

@@ -1,0 +1,36 @@
+package com.emma.proyects.komonbe.features.bookings.data.datasources.remote.api
+
+import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.BookingDto
+import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.CodiOrderResponseDto
+import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.CreateBookingRequestDto
+import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.PaymentStatusResponseDto
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.Path
+
+interface BookingsApi {
+    @POST("api/v1/bookings")
+    suspend fun reserveSeat(
+        @Body request: CreateBookingRequestDto,
+    ): BookingDto
+
+    @GET("api/v1/bookings/passenger/mine")
+    suspend fun getMyBookings(): List<BookingDto>
+
+    @PATCH("api/v1/bookings/{bookingId}/cancel")
+    suspend fun cancelBooking(
+        @Path("bookingId") bookingId: Int,
+    ): BookingDto
+
+    @POST("api/v1/bookings/{bookingId}/codi-order")
+    suspend fun createCodiOrder(
+        @Path("bookingId") bookingId: Int,
+    ): CodiOrderResponseDto
+
+    @GET("api/v1/bookings/{bookingId}/payment-status")
+    suspend fun checkPaymentStatus(
+        @Path("bookingId") bookingId: Int,
+    ): PaymentStatusResponseDto
+}

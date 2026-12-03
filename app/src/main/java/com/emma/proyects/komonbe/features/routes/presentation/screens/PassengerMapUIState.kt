@@ -1,5 +1,6 @@
 package com.emma.proyects.komonbe.features.routes.presentation.screens
 
+import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.PlacePreset
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteMatch
@@ -25,6 +26,10 @@ data class PassengerMapUIState(
     val hasSearched: Boolean = false,
     val results: List<RouteMatch> = emptyList(),
     val selectedRouteId: Int? = null,
+    val detailMatch: RouteMatch? = null,
+    val isReserving: Boolean = false,
+    val reservationError: String? = null,
+    val createdBooking: Booking? = null,
     val error: String? = null,
     val infoNotice: String? = null,
     val cameraFocusTrigger: Int = 0,

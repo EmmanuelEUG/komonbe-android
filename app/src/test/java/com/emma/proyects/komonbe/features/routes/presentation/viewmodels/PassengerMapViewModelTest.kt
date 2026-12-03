@@ -1,6 +1,11 @@
 package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 
+import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
 import com.emma.proyects.komonbe.core.network.ApiException
+import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
+import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
+import com.emma.proyects.komonbe.features.bookings.domain.repositories.BookingsRepository
+import com.emma.proyects.komonbe.features.bookings.domain.usecases.ReserveSeatUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteMatch
 import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
@@ -29,6 +34,8 @@ class PassengerMapViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private lateinit var routesRepository: RoutesRepository
+    private lateinit var bookingsRepository: BookingsRepository
+    private lateinit var deviceLocationHelper: DeviceLocationHelper
     private lateinit var viewModel: PassengerMapViewModel
 
     private val sampleMatch = RouteMatch(
@@ -57,7 +64,15 @@ class PassengerMapViewModelTest {
     fun setup() {
         Dispatchers.setMain(dispatcher)
         routesRepository = mockk()
-        viewModel = PassengerMapViewModel(SearchRoutesUseCase(routesRepository))
+        bookingsRepository = mockk()
+        deviceLocationHelper = mockk {
+            io.mockk.every { getLastKnownSample() } returns null
+        }
+        viewModel = PassengerMapViewModel(
+            searchRoutesUseCase = SearchRoutesUseCase(routesRepository),
+            reserveSeatUseCase = ReserveSeatUseCase(bookingsRepository),
+            deviceLocationHelper = deviceLocationHelper,
+        )
     }
 
     @After
@@ -155,12 +170,33 @@ class PassengerMapViewModelTest {
     }
 
     @Test
-    fun `onReservePreviewClick populates infoNotice cleanly`() {
-        viewModel.onReservePreviewClick(sampleMatch)
-        assertTrue(viewModel.uiState.value.infoNotice.orEmpty().contains("12.5 km"))
-        assertTrue(viewModel.uiState.value.infoNotice.orEmpty().contains("$18.59"))
+    fun `openTripDetailSheet and confirmReservation creates RESERVED booking and navigates`() = runTest(dispatcher) {
+        val reservedBooking = Booking(
+            bookingId = 99,
+            routeId = 7,
+            subDistanceKm = 12.5,
+            amount = 18.59,
+            driverContribution = 16.90,
+            serviceFee = 1.69,
+            status = BookingStatus.RESERVED,
+            driverName = "Luis Hernández",
+            vehicleLabel = "Chevrolet Aveo • DSK-712-B",
+            estimatedPickupTime = "2026-12-02T12:36:00Z",
+            estimatedDropoffTime = "2026-12-02T12:54:00Z",
+            pickupPoint = sampleMatch.pickupPoint,
+            dropoffPoint = sampleMatch.dropoffPoint,
+            codiReference = null,
+        )
+        coEvery { bookingsRepository.reserveSeat(any()) } returns Result.success(reservedBooking)
 
-        viewModel.dismissInfoNotice()
-        assertNull(viewModel.uiState.value.infoNotice)
+        viewModel.openTripDetailSheet(sampleMatch)
+        assertEquals(sampleMatch, viewModel.uiState.value.detailMatch)
+
+        viewModel.confirmReservation()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.detailMatch)
+        assertEquals(99, viewModel.uiState.value.createdBooking?.bookingId)
+        assertTrue(viewModel.uiState.value.infoNotice.orEmpty().contains("#99"))
     }
 }

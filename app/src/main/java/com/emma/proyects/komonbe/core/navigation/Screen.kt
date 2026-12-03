@@ -44,6 +44,13 @@ sealed class Screen(
         icon = Icons.Outlined.Person,
     )
 
+    data object DriverQr : Screen(
+        route = "driver_qr/{bookingId}",
+        title = "Cobro CoDi",
+    ) {
+        fun createRoute(bookingId: Int): String = "driver_qr/$bookingId"
+    }
+
     companion object {
         val bottomNavItems: List<Screen> = listOf(Explore, Trips, Profile)
         val bottomNavRoutes: Set<String> = bottomNavItems.mapTo(mutableSetOf()) { it.route }

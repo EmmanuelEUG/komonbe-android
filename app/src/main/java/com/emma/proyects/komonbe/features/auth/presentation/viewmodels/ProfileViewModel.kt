@@ -212,7 +212,7 @@ class ProfileViewModel @Inject constructor(
     fun onTripHistoryClick() {
         _uiState.update {
             it.copy(
-                statusMessage = "El historial y comprobantes CoDi estarán disponibles al activar Mis Viajes.",
+                statusMessage = "Consulta tus reservas y cobros QR CoDi activos en la pestaña Mis Viajes.",
             )
         }
     }
