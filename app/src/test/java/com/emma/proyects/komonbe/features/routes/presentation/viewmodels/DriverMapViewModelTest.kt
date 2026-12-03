@@ -1,0 +1,151 @@
+package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
+
+import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
+import com.emma.proyects.komonbe.features.auth.domain.entities.AuthSession
+import com.emma.proyects.komonbe.features.auth.domain.entities.User
+import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
+import com.emma.proyects.komonbe.features.auth.domain.entities.Vehicle
+import com.emma.proyects.komonbe.features.auth.domain.repositories.AuthRepository
+import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
+import com.emma.proyects.komonbe.features.routes.domain.entities.RoutePreview
+import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
+import com.emma.proyects.komonbe.features.routes.domain.entities.TripRoute
+import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
+import com.emma.proyects.komonbe.features.routes.domain.usecases.GetDriverRoutesUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.PreviewRouteUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.PublishRouteUseCase
+import com.emma.proyects.komonbe.features.routes.presentation.screens.MapPointTarget
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DriverMapViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private lateinit var routesRepository: RoutesRepository
+    private lateinit var authRepository: AuthRepository
+    private lateinit var deviceLocationHelper: DeviceLocationHelper
+
+    private val samplePreview = RoutePreview(
+        encodedPolyline = "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+        routePath = listOf(LatLngPoint(16.7530, -93.1157), LatLngPoint(16.6214, -93.0992)),
+        distanceMeters = 20000,
+        durationSeconds = 2100,
+        estimatedTotalTco = 135.2,
+        driverContributionPerSeat = 27.04,
+        serviceFeePerSeat = 2.70,
+        totalSeatPrice = 29.74,
+    )
+
+    private val sampleTrip = TripRoute(
+        id = 21,
+        driverId = 7,
+        driverName = "Emmanuel",
+        vehicleLabel = "Nissan Versa",
+        originName = "Parque Central",
+        destinationName = "Suchiapa",
+        encodedPolyline = "_p~iF~ps|U",
+        routePath = emptyList(),
+        distanceKm = 20.0,
+        durationSeconds = 2100,
+        departureTime = "2026-12-03T13:00:00Z",
+        estimatedArrivalTime = "2026-12-03T13:35:00Z",
+        totalSeatsOffered = 3,
+        availableSeats = 3,
+        fullRouteDriverContribution = 27.04,
+        fullRouteServiceFee = 2.70,
+        fullRouteSeatPrice = 29.74,
+        status = RouteStatus.ACTIVE,
+    )
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(dispatcher)
+        routesRepository = mockk()
+        authRepository = mockk()
+        deviceLocationHelper = mockk {
+            every { getLastKnownSample() } returns null
+        }
+
+        coEvery { authRepository.getSavedSession() } returns AuthSession(
+            accessToken = "jwt",
+            expiresInSeconds = 3600L,
+            user = User(
+                id = 7,
+                fullName = "Emmanuel",
+                email = "e@gmail.com",
+                role = UserRole.DRIVER,
+                vehicle = Vehicle(1, "Nissan", "Versa", "DSK-123-A", 3),
+            ),
+        )
+        coEvery { routesRepository.getDriverActiveRoutes() } returns Result.success(emptyList())
+        coEvery { routesRepository.previewRoute(any()) } returns Result.success(samplePreview)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun createViewModel() = DriverMapViewModel(
+        previewRouteUseCase = PreviewRouteUseCase(routesRepository),
+        publishRouteUseCase = PublishRouteUseCase(routesRepository),
+        getDriverRoutesUseCase = GetDriverRoutesUseCase(routesRepository),
+        authRepository = authRepository,
+        deviceLocationHelper = deviceLocationHelper,
+    )
+
+    @Test
+    fun `init loads saved vehicle capacity and route preview`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(3, vm.uiState.value.availableSeats)
+        assertNotNull(vm.uiState.value.preview)
+        assertEquals(20.0, vm.uiState.value.distanceKm, 0.01)
+    }
+
+    @Test
+    fun `publishRoute rejects matching origin and destination`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        val same = LatLngPoint(16.7530, -93.1157)
+        vm.selectPointTarget(MapPointTarget.ORIGIN)
+        vm.onMapTapped(same)
+        vm.selectPointTarget(MapPointTarget.DESTINATION)
+        vm.onMapTapped(same)
+        vm.publishRoute()
+        advanceUntilIdle()
+
+        assertEquals("El origen y destino no pueden ser iguales", vm.uiState.value.error)
+        coVerify(exactly = 0) { routesRepository.publishRoute(any()) }
+    }
+
+    @Test
+    fun `publishRoute emits publishedRoute and increments active count on success`() = runTest(dispatcher) {
+        coEvery { routesRepository.publishRoute(any()) } returns Result.success(sampleTrip)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.publishRoute()
+        advanceUntilIdle()
+
+        assertEquals(21, vm.uiState.value.publishedRoute?.id)
+        assertEquals(1, vm.uiState.value.activeRoutesCount)
+    }
+}

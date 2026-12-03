@@ -52,14 +52,25 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import kotlin.math.max
 
+data class MapPinOverlay(
+    val point: LatLngPoint,
+    val badge: String,
+    val title: String,
+    val isAccent: Boolean = false,
+)
+
 @Composable
 fun KomonBeMapView(
     origin: LatLngPoint,
     destination: LatLngPoint,
-    selectedMatch: RouteMatch?,
-    cameraFocusTrigger: Int,
-    onMapTap: (LatLngPoint) -> Unit,
+    selectedMatch: RouteMatch? = null,
+    cameraFocusTrigger: Int = 0,
+    onMapTap: (LatLngPoint) -> Unit = {},
     modifier: Modifier = Modifier,
+    routePath: List<LatLngPoint> = emptyList(),
+    liveDriverPoint: LatLngPoint? = null,
+    extraPins: List<MapPinOverlay> = emptyList(),
+    lineColorHex: Int = 0xFF0F766E.toInt(),
 ) {
     if (LocalInspectionMode.current) {
         MapPreviewPlaceholder(modifier = modifier)
@@ -91,6 +102,9 @@ fun KomonBeMapView(
             destination = createBadgePinDrawable(context, "B", 0xFFDC2626.toInt()),
             pickup = createBadgePinDrawable(context, "S", 0xFF3730A3.toInt()),
             dropoff = createBadgePinDrawable(context, "D", 0xFF7E22CE.toInt()),
+            driverCar = createBadgePinDrawable(context, "V", 0xFF3730A3.toInt(), large = true),
+            extraPrimary = createBadgePinDrawable(context, "P", 0xFF3730A3.toInt()),
+            extraAccent = createBadgePinDrawable(context, "P", 0xFF7E22CE.toInt()),
         )
     }
 
@@ -109,7 +123,7 @@ fun KomonBeMapView(
         }
     }
 
-    LaunchedEffect(cameraFocusTrigger, selectedMatch?.routeId) {
+    LaunchedEffect(cameraFocusTrigger, selectedMatch?.routeId, routePath.size) {
         val points = buildList {
             add(GeoPoint(origin.lat, origin.lng))
             add(GeoPoint(destination.lat, destination.lng))
@@ -118,6 +132,8 @@ fun KomonBeMapView(
                 add(GeoPoint(match.dropoffPoint.lat, match.dropoffPoint.lng))
                 match.routePath.forEach { add(GeoPoint(it.lat, it.lng)) }
             }
+            routePath.forEach { add(GeoPoint(it.lat, it.lng)) }
+            liveDriverPoint?.let { add(GeoPoint(it.lat, it.lng)) }
         }
         if (points.size >= 2 && mapView.width > 0 && mapView.height > 0) {
             val minLat = points.minOf { it.latitude }
@@ -158,8 +174,20 @@ fun KomonBeMapView(
                 ),
             )
 
+            val explicitPath = routePath
+            if (selectedMatch == null && explicitPath.size >= 2) {
+                view.overlays.add(
+                    Polyline().apply {
+                        setPoints(explicitPath.map { GeoPoint(it.lat, it.lng) })
+                        outlinePaint.color = lineColorHex
+                        outlinePaint.strokeWidth = 12f
+                        outlinePaint.strokeCap = Paint.Cap.ROUND
+                    },
+                )
+            }
+
             selectedMatch?.let { match ->
-                val routePoints = if (match.routePath.size >= 2) {
+                val matchPoints = if (match.routePath.size >= 2) {
                     match.routePath.map { GeoPoint(it.lat, it.lng) }
                 } else {
                     listOf(
@@ -167,13 +195,14 @@ fun KomonBeMapView(
                         GeoPoint(match.dropoffPoint.lat, match.dropoffPoint.lng),
                     )
                 }
-                val mainPolyline = Polyline().apply {
-                    setPoints(routePoints)
-                    outlinePaint.color = 0xFF0F766E.toInt()
-                    outlinePaint.strokeWidth = 12f
-                    outlinePaint.strokeCap = Paint.Cap.ROUND
-                }
-                view.overlays.add(mainPolyline)
+                view.overlays.add(
+                    Polyline().apply {
+                        setPoints(matchPoints)
+                        outlinePaint.color = lineColorHex
+                        outlinePaint.strokeWidth = 12f
+                        outlinePaint.strokeCap = Paint.Cap.ROUND
+                    },
+                )
 
                 view.overlays.add(
                     buildDashedWalkPolyline(
@@ -225,6 +254,28 @@ fun KomonBeMapView(
                 ),
             )
 
+            extraPins.forEach { pin ->
+                view.overlays.add(
+                    createMarker(
+                        mapView = view,
+                        point = pin.point,
+                        title = pin.title,
+                        iconDrawable = if (pin.isAccent) pinDrawables.extraAccent else pinDrawables.extraPrimary,
+                    ),
+                )
+            }
+
+            liveDriverPoint?.let { carPoint ->
+                view.overlays.add(
+                    createMarker(
+                        mapView = view,
+                        point = carPoint,
+                        title = "Vehículo en curso (Firebase GPS)",
+                        iconDrawable = pinDrawables.driverCar,
+                    ),
+                )
+            }
+
             view.invalidate()
         },
     )
@@ -235,6 +286,9 @@ private data class PinDrawableCache(
     val destination: BitmapDrawable,
     val pickup: BitmapDrawable,
     val dropoff: BitmapDrawable,
+    val driverCar: BitmapDrawable,
+    val extraPrimary: BitmapDrawable,
+    val extraAccent: BitmapDrawable,
 )
 
 private fun buildDashedWalkPolyline(
@@ -270,9 +324,11 @@ private fun createBadgePinDrawable(
     context: Context,
     label: String,
     fillColor: Int,
+    large: Boolean = false,
 ): BitmapDrawable {
     val density = context.resources.displayMetrics.density
-    val sizePx = (34f * density).toInt().coerceAtLeast(48)
+    val baseDp = if (large) 40f else 34f
+    val sizePx = (baseDp * density).toInt().coerceAtLeast(48)
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val cx = sizePx / 2f
@@ -293,7 +349,7 @@ private fun createBadgePinDrawable(
 
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
-        textSize = 13f * density
+        textSize = (if (large) 14f else 13f) * density
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }

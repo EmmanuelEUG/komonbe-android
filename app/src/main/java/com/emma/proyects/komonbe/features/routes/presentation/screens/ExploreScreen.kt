@@ -10,15 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
-import com.emma.proyects.komonbe.features.auth.presentation.screens.PendingProgressScreen
-import com.emma.proyects.komonbe.features.auth.presentation.screens.PendingSection
 import com.emma.proyects.komonbe.features.routes.presentation.viewmodels.ExploreViewModel
 import com.emma.proyects.komonbe.ui.theme.IndigoMaya
 
 @Composable
 fun ExploreScreen(
+    onNavigateToTrips: () -> Unit,
     onNavigateToProfile: () -> Unit,
-    onLoggedOut: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ExploreViewModel = hiltViewModel(),
 ) {
@@ -26,13 +24,14 @@ fun ExploreScreen(
 
     when (role) {
         UserRole.PASSENGER -> PassengerMapScreen(
+            onNavigateToTrips = onNavigateToTrips,
             onNavigateToProfile = onNavigateToProfile,
             modifier = modifier,
         )
-        UserRole.DRIVER -> PendingProgressScreen(
-            section = PendingSection.EXPLORE,
+        UserRole.DRIVER -> DriverMapScreen(
+            onNavigateToTrips = onNavigateToTrips,
             onNavigateToProfile = onNavigateToProfile,
-            onLoggedOut = onLoggedOut,
+            modifier = modifier,
         )
         null -> Box(
             modifier = modifier.fillMaxSize(),
