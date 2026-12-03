@@ -7,12 +7,13 @@ import android.os.Build
  */
 object BaseUrlResolver {
 
-    fun resolve(configuredUrl: String, isEmulator: Boolean = isRunningOnEmulator()): String {
+    fun resolve(configuredUrl: String, isEmulator: Boolean? = null): String {
         val trimmed = configuredUrl.trim()
         if (trimmed.isNotEmpty() && !trimmed.equals("auto", ignoreCase = true)) {
             return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
         }
-        return if (isEmulator) {
+        val runningOnEmulator = isEmulator ?: isRunningOnEmulator()
+        return if (runningOnEmulator) {
             "http://10.0.2.2:8080/"
         } else {
             "http://127.0.0.1:8080/"
@@ -20,10 +21,10 @@ object BaseUrlResolver {
     }
 
     private fun isRunningOnEmulator(): Boolean {
-        val fingerprint = Build.FINGERPRINT.lowercase()
-        val model = Build.MODEL.lowercase()
-        val hardware = Build.HARDWARE.lowercase()
-        val product = Build.PRODUCT.lowercase()
+        val fingerprint = Build.FINGERPRINT?.lowercase().orEmpty()
+        val model = Build.MODEL?.lowercase().orEmpty()
+        val hardware = Build.HARDWARE?.lowercase().orEmpty()
+        val product = Build.PRODUCT?.lowercase().orEmpty()
         return fingerprint.startsWith("generic") ||
             fingerprint.startsWith("unknown") ||
             fingerprint.contains("emulator") ||
