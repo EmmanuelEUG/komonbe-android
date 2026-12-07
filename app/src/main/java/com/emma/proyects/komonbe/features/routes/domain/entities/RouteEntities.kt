@@ -88,10 +88,11 @@ data class DriverRouteWithBookings(
     val route: TripRoute,
     val passengers: List<DriverPassengerBooking>,
 ) {
-    /** Active seat reservations on this route excluding cancelled and failed attempts. */
+    /** Active seat reservations on this route excluding cancelled, failed, and refunded entries. */
     fun activeBookings(): List<DriverPassengerBooking> = passengers.filter {
         !it.status.equals("CANCELLED", ignoreCase = true) &&
-            !it.status.equals("FAILED", ignoreCase = true)
+            !it.status.equals("FAILED", ignoreCase = true) &&
+            !it.status.equals("REFUNDED", ignoreCase = true)
     }
 }
 

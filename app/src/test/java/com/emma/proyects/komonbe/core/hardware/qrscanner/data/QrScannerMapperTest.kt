@@ -37,6 +37,15 @@ class QrScannerMapperTest {
         assertNotNull(plain)
         assertEquals("KMB-99102", plain?.codiReference)
 
+        val refund = QrScannerMapper.parseCodiPayload("RMB-20261207-0010")
+        assertNotNull(refund)
+        assertEquals("RMB-20261207-0010", refund?.codiReference)
+
+        val refundUrl = QrScannerMapper.parseCodiPayload("https://komonbe.52.207.159.193.sslip.io/sandbox/codi/refund?ref=RMB-20261207-0010&sig=abc")
+        assertNotNull(refundUrl)
+        assertEquals("RMB-20261207-0010", refundUrl?.codiReference)
+        assertTrue(refundUrl?.isSandboxCheckoutUrl == true)
+
         assertNull(QrScannerMapper.parseCodiPayload("https://example.com/menu"))
         assertNull(QrScannerMapper.parseCodiPayload("   "))
     }

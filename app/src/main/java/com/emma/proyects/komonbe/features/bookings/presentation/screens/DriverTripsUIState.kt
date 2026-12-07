@@ -14,6 +14,11 @@ data class DriverTripsUIState(
     val previewPassenger: DriverPassengerBooking? = null,
     val isLoading: Boolean = false,
     val isUpdatingStatus: Boolean = false,
+    val isRefundScannerOpen: Boolean = false,
+    val refundTargetPassenger: DriverPassengerBooking? = null,
+    val hasCameraHardware: Boolean = true,
+    val isRefundingQr: Boolean = false,
+    val refundQrError: String? = null,
     val error: String? = null,
     val statusMessage: String? = null,
     val cameraFocusTrigger: Int = 0,
@@ -36,6 +41,15 @@ data class DriverTripsUIState(
 
     val paidCount: Int
         get() = activePassengers.count { it.status.equals("PAID", ignoreCase = true) }
+
+    val unrefundedPaidCount: Int
+        get() = activePassengers.count {
+            it.status.equals("PAID", ignoreCase = true) ||
+                it.status.equals("REFUND_PENDING", ignoreCase = true)
+        }
+
+    val hasUnrefundedPaidPassengers: Boolean
+        get() = unrefundedPaidCount > 0
 
     val expectedToCollectTotal: Double
         get() = activePassengers.sumOf { it.totalAmount }

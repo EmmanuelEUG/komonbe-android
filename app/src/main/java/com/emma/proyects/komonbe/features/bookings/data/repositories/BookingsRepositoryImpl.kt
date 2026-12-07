@@ -95,11 +95,27 @@ class BookingsRepositoryImpl @Inject constructor(
             api.createCodiOrder(bookingId).toDomain()
         }
 
+    override suspend fun createRefundQr(bookingId: Int): Result<CodiOrder> =
+        executeApiCall(errorParser, baseUrl) {
+            val order = api.createRefundQr(bookingId).toDomain()
+            runCatching { bookingDao.updateStatus(order.bookingId, BookingStatus.REFUND_PENDING.name) }
+            order
+        }
+
     override suspend fun payByCodiQr(qrPayload: String): Result<PaymentConfirmation> =
         executeApiCall(errorParser, baseUrl) {
             val confirmation = api.payByCodiQr(PayCodiQrRequestDto(qrPayload = qrPayload)).toDomain()
             if (confirmation.status == BookingStatus.PAID) {
                 runCatching { bookingDao.updateStatus(confirmation.bookingId, BookingStatus.PAID.name) }
+            }
+            confirmation
+        }
+
+    override suspend fun refundByCodiQr(qrPayload: String): Result<PaymentConfirmation> =
+        executeApiCall(errorParser, baseUrl) {
+            val confirmation = api.refundByCodiQr(PayCodiQrRequestDto(qrPayload = qrPayload)).toDomain()
+            if (confirmation.status == BookingStatus.REFUNDED) {
+                runCatching { bookingDao.updateStatus(confirmation.bookingId, BookingStatus.REFUNDED.name) }
             }
             confirmation
         }

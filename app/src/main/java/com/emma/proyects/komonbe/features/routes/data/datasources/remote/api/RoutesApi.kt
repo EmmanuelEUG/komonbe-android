@@ -39,6 +39,11 @@ interface RoutesApi {
         @Body request: UpdateRouteStatusRequestDto,
     ): TripRouteResponseDto
 
+    @POST("api/v1/routes/{routeId}/request-refunds")
+    suspend fun requestRouteRefunds(
+        @Path("routeId") routeId: Int,
+    ): DriverRouteWithBookingsDto
+
     @GET("api/v1/routes/search")
     suspend fun searchRoutes(
         @Query("originLat") originLat: Double,

@@ -45,6 +45,7 @@ object QrScannerMapper {
             val ref = obj["REF"]?.jsonPrimitive?.content
                 ?: obj["ref"]?.jsonPrimitive?.content
                 ?: obj["codiReference"]?.jsonPrimitive?.content
+                ?: obj["refundReference"]?.jsonPrimitive?.content
                 ?: return null
             val amount = obj["AMO"]?.jsonPrimitive?.doubleOrNull
                 ?: obj["amount"]?.jsonPrimitive?.doubleOrNull
@@ -56,7 +57,9 @@ object QrScannerMapper {
             )
         }
 
-        if (trimmed.startsWith("KMB-", ignoreCase = true)) {
+        if (trimmed.startsWith("KMB-", ignoreCase = true) ||
+            trimmed.startsWith("RMB-", ignoreCase = true)
+        ) {
             return ScannedCodiQr(
                 rawPayload = trimmed,
                 codiReference = trimmed,

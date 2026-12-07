@@ -540,12 +540,21 @@ private fun PassengerHistoryCard(
                 )
             }
 
-            if (route?.status == RouteStatus.COMPLETED || route?.status == RouteStatus.CANCELLED) {
+            if (route?.status == RouteStatus.COMPLETED || route?.status == RouteStatus.CANCELLED || booking.status == BookingStatus.REFUNDED) {
                 Text(
                     text = "Pago: ${booking.status.label}",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MountainSlate,
+                )
+            }
+
+            booking.refundReference?.takeIf { it.isNotBlank() }?.let { refundRef ->
+                Text(
+                    text = "Reembolso CoDi: $refundRef",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = QuetzalTurquoise,
                 )
             }
 
@@ -665,8 +674,9 @@ private fun resolvePassengerHistoryBadge(
 }
 
 private fun bookingStatusBadgeColors(status: BookingStatus): Pair<Color, Color> = when (status) {
-    BookingStatus.PAID -> JadeLight to OnJadeContainer
+    BookingStatus.PAID, BookingStatus.REFUNDED -> JadeLight to OnJadeContainer
     BookingStatus.CANCELLED, BookingStatus.FAILED -> AlertRedContainer to OnAlertRedContainer
+    BookingStatus.REFUND_PENDING -> IndigoMayaLight to IndigoMaya
     BookingStatus.RESERVED, BookingStatus.PENDING_PAYMENT -> TextileLilac to OnTextileLilacContainer
 }
 

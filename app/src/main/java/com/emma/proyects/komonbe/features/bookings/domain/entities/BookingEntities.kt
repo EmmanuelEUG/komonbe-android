@@ -6,6 +6,8 @@ enum class BookingStatus(val apiValue: String, val label: String) {
     RESERVED("RESERVED", "RESERVADO • SIN CARGO"),
     PENDING_PAYMENT("PENDING_PAYMENT", "COBRO CODI PENDIENTE"),
     PAID("PAID", "PAGADO • CODI OK"),
+    REFUND_PENDING("REFUND_PENDING", "REEMBOLSO CODI PENDIENTE"),
+    REFUNDED("REFUNDED", "REEMBOLSADO • CODI OK"),
     CANCELLED("CANCELLED", "CANCELADO"),
     FAILED("FAILED", "FALLIDO");
 
@@ -38,6 +40,8 @@ data class Booking(
     val pickupPoint: LatLngPoint?,
     val dropoffPoint: LatLngPoint?,
     val codiReference: String?,
+    val refundReference: String? = null,
+    val refundQrPayload: String? = null,
 )
 
 data class CodiOrder(

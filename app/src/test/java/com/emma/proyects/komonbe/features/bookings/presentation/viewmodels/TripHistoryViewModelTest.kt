@@ -224,4 +224,33 @@ class TripHistoryViewModelTest {
             assertEquals(listOf(303, 302), vm.uiState.value.filteredPassengerBookings.map { it.bookingId })
             assertEquals(RouteStatus.COMPLETED, vm.uiState.value.passengerRoutesById[20]?.status)
         }
+
+    @Test
+    fun `passenger history treats REFUNDED booking as finished even if route is still ACTIVE`() =
+        runTest(dispatcher) {
+            val refundedBooking = baseBooking.copy(
+                bookingId = 304,
+                routeId = 10,
+                status = BookingStatus.REFUNDED,
+                refundReference = "RMB-20261207-0304",
+            )
+            coEvery { bookingsRepository.getMyBookings() } returns Result.success(listOf(refundedBooking))
+            coEvery { routesRepository.getRouteDetails(10) } returns Result.success(
+                baseRoute.copy(id = 10, status = RouteStatus.ACTIVE),
+            )
+
+            val vm = createViewModel()
+            sessionFlow.value = AuthSession(
+                accessToken = "jwt",
+                expiresInSeconds = 3600L,
+                user = User(2, "Ana", "a@gmail.com", UserRole.PASSENGER, null),
+            )
+            advanceUntilIdle()
+
+            vm.selectFilter(TripHistoryFilter.ACTIVE)
+            assertTrue(vm.uiState.value.filteredPassengerBookings.isEmpty())
+
+            vm.selectFilter(TripHistoryFilter.FINISHED)
+            assertEquals(listOf(304), vm.uiState.value.filteredPassengerBookings.map { it.bookingId })
+        }
 }

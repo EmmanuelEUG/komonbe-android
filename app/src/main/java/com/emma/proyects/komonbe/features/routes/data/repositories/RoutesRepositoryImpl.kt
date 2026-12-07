@@ -116,6 +116,11 @@ class RoutesRepositoryImpl @Inject constructor(
             updated
         }
 
+    override suspend fun requestRouteRefunds(routeId: Int): Result<DriverRouteWithBookings> =
+        executeApiCall(errorParser, baseUrl) {
+            api.requestRouteRefunds(routeId).toDomain()
+        }
+
     override suspend fun searchRoutes(filter: RouteSearchFilter): Result<List<RouteMatch>> =
         executeApiCall(errorParser, baseUrl) {
             api.searchRoutes(

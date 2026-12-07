@@ -14,7 +14,11 @@ interface BookingsRepository {
     suspend fun getMyBookings(): Result<List<Booking>>
     suspend fun cancelBooking(bookingId: Int): Result<Booking>
     suspend fun createCodiOrder(bookingId: Int): Result<CodiOrder>
+    suspend fun createRefundQr(bookingId: Int): Result<CodiOrder> =
+        Result.failure(UnsupportedOperationException("QR de reembolso no implementado"))
     suspend fun payByCodiQr(qrPayload: String): Result<PaymentConfirmation> =
         Result.failure(UnsupportedOperationException("Pago QR CoDi no implementado"))
+    suspend fun refundByCodiQr(qrPayload: String): Result<PaymentConfirmation> =
+        Result.failure(UnsupportedOperationException("Reembolso QR CoDi no implementado"))
     suspend fun checkPaymentStatus(bookingId: Int): Result<PaymentStatusResult>
 }

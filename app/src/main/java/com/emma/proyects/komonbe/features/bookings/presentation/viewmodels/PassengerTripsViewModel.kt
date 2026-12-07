@@ -7,7 +7,9 @@ import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHa
 import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.model.ScannedCodiQr
 import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.usecases.ScanCodiQrUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
+import com.emma.proyects.komonbe.features.bookings.domain.entities.CodiOrder
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.CancelBookingUseCase
+import com.emma.proyects.komonbe.features.bookings.domain.usecases.CreatePassengerRefundQrUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.GetPassengerBookingsUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.ObserveBookingsOfflineModeUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.PayByCodiQrUseCase
@@ -36,6 +38,7 @@ class PassengerTripsViewModel @Inject constructor(
     private val observeBookingsOfflineModeUseCase: ObserveBookingsOfflineModeUseCase,
     private val scanCodiQrUseCase: ScanCodiQrUseCase,
     private val payByCodiQrUseCase: PayByCodiQrUseCase,
+    private val createPassengerRefundQrUseCase: CreatePassengerRefundQrUseCase,
     private val triggerHapticFeedbackUseCase: TriggerHapticFeedbackUseCase,
 ) : ViewModel() {
 
@@ -87,18 +90,28 @@ class PassengerTripsViewModel @Inject constructor(
                     _uiState.update { state ->
                         val activeCandidates = list.filter { item ->
                             val inactiveStatus = item.status == BookingStatus.CANCELLED ||
-                                item.status == BookingStatus.FAILED
+                                item.status == BookingStatus.FAILED ||
+                                item.status == BookingStatus.REFUNDED
                             val routeStatus = resolvedStatuses[item.routeId]
                             val finishedRoute = routeStatus == RouteStatus.COMPLETED ||
                                 routeStatus == RouteStatus.CANCELLED
                             !inactiveStatus && !finishedRoute
                         }
                         val nextSelectedId = activeCandidates.firstOrNull { it.bookingId == state.selectedBookingId }?.bookingId
+                            ?: activeCandidates.firstOrNull { it.status == BookingStatus.REFUND_PENDING }?.bookingId
                             ?: activeCandidates.firstOrNull()?.bookingId
+                        val selectedRefunded = list.firstOrNull { it.bookingId == state.refundOrder?.bookingId }
+                            ?.status == BookingStatus.REFUNDED
                         state.copy(
                             bookings = list,
                             routeStatuses = resolvedStatuses,
                             selectedBookingId = nextSelectedId,
+                            isRefundSheetOpen = if (selectedRefunded) false else state.isRefundSheetOpen,
+                            statusMessage = if (selectedRefunded) {
+                                "Reembolso CoDi acreditado. El conductor devolvió tu pago."
+                            } else {
+                                state.statusMessage
+                            },
                             isLoading = false,
                             error = null,
                         )
@@ -135,6 +148,53 @@ class PassengerTripsViewModel @Inject constructor(
     fun dismissQrScanner() {
         if (_uiState.value.isPayingQr) return
         _uiState.update { it.copy(isQrScannerOpen = false, qrPayError = null) }
+    }
+
+    fun openRefundQrSheet() {
+        val booking = _uiState.value.activeBooking ?: return
+        if (booking.status != BookingStatus.PAID && booking.status != BookingStatus.REFUND_PENDING) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRefundSheetOpen = true,
+                    isLoadingRefundQr = true,
+                    refundError = null,
+                    refundOrder = null,
+                )
+            }
+            val result = createPassengerRefundQrUseCase(booking.bookingId)
+            result.fold(
+                onSuccess = { order ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingRefundQr = false,
+                            refundOrder = order,
+                            refundError = null,
+                        )
+                    }
+                    refreshBookings()
+                },
+                onFailure = { throwable ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingRefundQr = false,
+                            refundError = throwable.message ?: "No se pudo generar el QR de reembolso CoDi",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun dismissRefundQrSheet() {
+        _uiState.update {
+            it.copy(
+                isRefundSheetOpen = false,
+                isLoadingRefundQr = false,
+                refundError = null,
+            )
+        }
     }
 
     fun decodeCameraQrFrame(yuvBytes: ByteArray, width: Int, height: Int): ScannedCodiQr? =

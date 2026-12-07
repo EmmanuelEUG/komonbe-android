@@ -7,9 +7,11 @@ import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.QrScannerReposit
 import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.usecases.ScanCodiQrUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
+import com.emma.proyects.komonbe.features.bookings.domain.entities.CodiOrder
 import com.emma.proyects.komonbe.features.bookings.domain.entities.PaymentConfirmation
 import com.emma.proyects.komonbe.features.bookings.domain.repositories.BookingsRepository
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.CancelBookingUseCase
+import com.emma.proyects.komonbe.features.bookings.domain.usecases.CreatePassengerRefundQrUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.GetPassengerBookingsUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.ObserveBookingsOfflineModeUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.PayByCodiQrUseCase
@@ -139,6 +141,7 @@ class PassengerTripsViewModelTest {
         observeBookingsOfflineModeUseCase = ObserveBookingsOfflineModeUseCase(bookingsRepository),
         scanCodiQrUseCase = ScanCodiQrUseCase(qrScannerRepository),
         payByCodiQrUseCase = PayByCodiQrUseCase(bookingsRepository),
+        createPassengerRefundQrUseCase = CreatePassengerRefundQrUseCase(bookingsRepository),
         triggerHapticFeedbackUseCase = TriggerHapticFeedbackUseCase(hapticRepository),
     )
 
@@ -227,5 +230,35 @@ class PassengerTripsViewModelTest {
 
         assertTrue(vm.uiState.value.activeBookings.isEmpty())
         assertNull(vm.uiState.value.activeBooking)
+    }
+
+    @Test
+    fun `openRefundQrSheet requests passenger refund QR order cleanly`() = runTest(dispatcher) {
+        val refundPending = sampleBooking.copy(status = BookingStatus.REFUND_PENDING)
+        val refundOrder = CodiOrder(
+            bookingId = 45,
+            routeId = 12,
+            passengerName = "Ana López",
+            subDistanceKm = 12.5,
+            codiReference = "RMB-20261207-0045",
+            qrPayload = "https://komonbe.52.207.159.193.sslip.io/sandbox/codi/refund?ref=RMB-20261207-0045&sig=abc",
+            amount = 18.59,
+            driverContribution = 16.90,
+            serviceFee = 1.69,
+            status = BookingStatus.REFUND_PENDING,
+            paymentProvider = "api.pey",
+            expiresAt = "2026-12-07T18:00:00Z",
+        )
+        coEvery { bookingsRepository.getMyBookings() } returns Result.success(listOf(refundPending))
+        coEvery { bookingsRepository.createRefundQr(45) } returns Result.success(refundOrder)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.openRefundQrSheet()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.isRefundSheetOpen)
+        assertEquals("RMB-20261207-0045", vm.uiState.value.refundOrder?.codiReference)
     }
 }

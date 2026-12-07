@@ -26,6 +26,8 @@ fun BookingDto.toDomain(): Booking = Booking(
     pickupPoint = if (pickupLat != null && pickupLng != null) LatLngPoint(pickupLat, pickupLng) else null,
     dropoffPoint = if (dropoffLat != null && dropoffLng != null) LatLngPoint(dropoffLat, dropoffLng) else null,
     codiReference = codiReference,
+    refundReference = refundReference,
+    refundQrPayload = refundQrPayload,
 )
 
 fun CodiOrderResponseDto.toDomain(): CodiOrder = CodiOrder(

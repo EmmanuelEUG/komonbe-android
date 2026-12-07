@@ -6,6 +6,13 @@ import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownG
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.HapticRepository
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
+import com.emma.proyects.komonbe.core.hardware.qrscanner.data.QrScannerMapper
+import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.QrScannerRepository
+import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.usecases.ScanCodiQrUseCase
+import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
+import com.emma.proyects.komonbe.features.bookings.domain.entities.PaymentConfirmation
+import com.emma.proyects.komonbe.features.bookings.domain.repositories.BookingsRepository
+import com.emma.proyects.komonbe.features.bookings.domain.usecases.RefundBookingByQrUseCase
 import com.emma.proyects.komonbe.features.notifications.domain.entities.PushAlert
 import com.emma.proyects.komonbe.features.notifications.domain.repositories.PushRepository
 import com.emma.proyects.komonbe.features.notifications.domain.usecases.ObservePushAlertsUseCase
@@ -18,6 +25,7 @@ import com.emma.proyects.komonbe.features.routes.domain.repositories.RealtimeGps
 import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
 import com.emma.proyects.komonbe.features.routes.domain.usecases.GetDriverRoutesUseCase
 import com.emma.proyects.komonbe.features.routes.domain.usecases.LiveDriverGpsUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.RequestRouteRefundsUseCase
 import com.emma.proyects.komonbe.features.routes.domain.usecases.UpdateRouteStatusUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -44,10 +52,12 @@ class DriverTripsViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private lateinit var routesRepository: RoutesRepository
+    private lateinit var bookingsRepository: BookingsRepository
     private lateinit var gpsRepository: GpsRepository
     private lateinit var realtimeGpsRepository: RealtimeGpsRepository
     private lateinit var pushRepository: PushRepository
     private lateinit var hapticRepository: HapticRepository
+    private lateinit var qrScannerRepository: QrScannerRepository
 
     private val baseRoute = TripRoute(
         id = 12,
@@ -92,6 +102,12 @@ class DriverTripsViewModelTest {
     fun setup() {
         Dispatchers.setMain(dispatcher)
         routesRepository = mockk()
+        bookingsRepository = mockk()
+        qrScannerRepository = mockk {
+            every { hasCameraHardware() } returns true
+            every { hasCameraPermission() } returns true
+            every { parseCodiPayload(any()) } answers { QrScannerMapper.parseCodiPayload(firstArg()) }
+        }
         gpsRepository = mockk {
             every { hasLocationPermission() } returns true
             every { getLastKnownLocation() } returns GpsLocationModel(
@@ -124,6 +140,9 @@ class DriverTripsViewModelTest {
     private fun createViewModel() = DriverTripsViewModel(
         getDriverRoutesUseCase = GetDriverRoutesUseCase(routesRepository),
         updateRouteStatusUseCase = UpdateRouteStatusUseCase(routesRepository),
+        requestRouteRefundsUseCase = RequestRouteRefundsUseCase(routesRepository),
+        refundBookingByQrUseCase = RefundBookingByQrUseCase(bookingsRepository),
+        scanCodiQrUseCase = ScanCodiQrUseCase(qrScannerRepository),
         getLastKnownGpsUseCase = GetLastKnownGpsUseCase(gpsRepository),
         observeGpsLocationUseCase = ObserveGpsLocationUseCase(gpsRepository),
         liveDriverGpsUseCase = LiveDriverGpsUseCase(realtimeGpsRepository),
@@ -233,5 +252,57 @@ class DriverTripsViewModelTest {
             assertEquals(1, vm.uiState.value.bookedCount)
             assertEquals(listOf(45), vm.uiState.value.activePassengers.map { it.bookingId })
             assertEquals(21.09, vm.uiState.value.expectedToCollectTotal, 0.01)
+        }
+
+    @Test
+    fun `cancelRoute requests refund QR while PAID passenger exists and cancels only after refund`() =
+        runTest(dispatcher) {
+            val paidPassenger = entryActive.passengers.first().copy(status = "PAID")
+            val refundPendingPassenger = paidPassenger.copy(status = "REFUND_PENDING")
+            val paidEntry = entryActive.copy(passengers = listOf(paidPassenger))
+            val pendingEntry = entryActive.copy(passengers = listOf(refundPendingPassenger))
+            val refundedClearedEntry = entryActive.copy(passengers = emptyList())
+            val cancelledRoute = baseRoute.copy(status = RouteStatus.CANCELLED)
+
+            coEvery { routesRepository.getDriverActiveRoutes() } returnsMany listOf(
+                Result.success(listOf(paidEntry)),
+                Result.success(listOf(pendingEntry)),
+                Result.success(listOf(refundedClearedEntry)),
+                Result.success(emptyList()),
+            )
+            coEvery { routesRepository.requestRouteRefunds(12) } returns Result.success(pendingEntry)
+            coEvery { bookingsRepository.refundByCodiQr(any()) } returns Result.success(
+                PaymentConfirmation(
+                    bookingId = 45,
+                    routeId = 12,
+                    status = BookingStatus.REFUNDED,
+                    paidAt = "2026-12-07T14:00:00Z",
+                    passengerName = "Ana López",
+                    amountPaid = 18.59,
+                    driverNotified = true,
+                    passengerNotified = true,
+                ),
+            )
+            coEvery { routesRepository.updateRouteStatus(12, RouteStatus.CANCELLED) } returns Result.success(cancelledRoute)
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            // First cancel attempt sees PAID passenger -> requests refund QR instead of cancelling route
+            vm.cancelRoute()
+            advanceUntilIdle()
+            coVerify(exactly = 1) { routesRepository.requestRouteRefunds(12) }
+            coVerify(exactly = 0) { routesRepository.updateRouteStatus(12, RouteStatus.CANCELLED) }
+
+            // Driver scans passenger's refund QR
+            vm.openRefundScanner(refundPendingPassenger)
+            vm.submitRefundQr("RMB-20261207-0045")
+            advanceUntilIdle()
+            coVerify(exactly = 1) { bookingsRepository.refundByCodiQr("RMB-20261207-0045") }
+
+            // Now unrefunded count is 0 -> cancelRoute succeeds
+            vm.cancelRoute()
+            advanceUntilIdle()
+            coVerify(exactly = 1) { routesRepository.updateRouteStatus(12, RouteStatus.CANCELLED) }
         }
 }

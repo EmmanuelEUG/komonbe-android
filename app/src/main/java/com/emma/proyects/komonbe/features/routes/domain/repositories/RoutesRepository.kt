@@ -15,5 +15,7 @@ interface RoutesRepository {
     suspend fun getDriverActiveRoutes(): Result<List<DriverRouteWithBookings>>
     suspend fun getRouteDetails(routeId: Int): Result<TripRoute>
     suspend fun updateRouteStatus(routeId: Int, status: RouteStatus): Result<TripRoute>
+    suspend fun requestRouteRefunds(routeId: Int): Result<DriverRouteWithBookings> =
+        Result.failure(UnsupportedOperationException("Solicitud de reembolso no implementada"))
     suspend fun searchRoutes(filter: RouteSearchFilter): Result<List<RouteMatch>>
 }

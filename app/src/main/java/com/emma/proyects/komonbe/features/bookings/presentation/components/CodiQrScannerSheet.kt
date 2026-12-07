@@ -93,6 +93,14 @@ fun CodiQrScannerSheet(
     onDecodeCameraFrame: (ByteArray, Int, Int) -> ScannedCodiQr?,
     onSubmitScannedPayload: (String) -> Unit,
     onDismiss: () -> Unit,
+    title: String = "Escanear QR CoDi del conductor",
+    amountSummaryPrefix: String = "Total a liquidar",
+    permissionBlockedMessage: String = "Permiso de cámara bloqueado. Habilítalo en Ajustes para escanear el QR CoDi del conductor.",
+    permissionPromptMessage: String = "Autoriza la cámara para escanear el código QR CoDi en el celular del conductor.",
+    processingMessage: String = "Procesando pago CoDi...",
+    manualPlaceholder: String = "Referencia KMB-... o URL QR",
+    manualActionLabel: String = "Pagar",
+    rationaleMessage: String = "KomonBe utiliza la cámara únicamente mientras escaneas el código QR CoDi y la libera al cerrar esta pantalla.",
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -147,13 +155,13 @@ fun CodiQrScannerSheet(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Escanear QR CoDi del conductor",
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = ObsidianInk,
                     )
                     Text(
-                        text = "Total a liquidar: ${"$"}${String.format(java.util.Locale.US, "%.2f", expectedAmountMxn)} MXN • 0% comisión",
+                        text = "$amountSummaryPrefix: ${"$"}${String.format(java.util.Locale.US, "%.2f", expectedAmountMxn)} MXN • 0% comisión",
                         style = MaterialTheme.typography.bodySmall,
                         color = MountainSlate,
                     )
@@ -189,9 +197,9 @@ fun CodiQrScannerSheet(
                         )
                         Text(
                             text = if (permissionStatus == HardwarePermissionStatus.PERMANENTLY_DENIED) {
-                                "Permiso de cámara bloqueado. Habilítalo en Ajustes para escanear el QR CoDi del conductor."
+                                permissionBlockedMessage
                             } else {
-                                "Autoriza la cámara para escanear el código QR CoDi en el celular del conductor."
+                                permissionPromptMessage
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = ObsidianInk,
@@ -229,7 +237,7 @@ fun CodiQrScannerSheet(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), color = QuetzalTurquoise, strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Procesando pago CoDi...", color = QuetzalTurquoise, fontWeight = FontWeight.SemiBold)
+                    Text(processingMessage, color = QuetzalTurquoise, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -254,7 +262,7 @@ fun CodiQrScannerSheet(
                     OutlinedTextField(
                         value = manualReference,
                         onValueChange = { manualReference = it },
-                        placeholder = { Text("Referencia KMB-... o URL QR") },
+                        placeholder = { Text(manualPlaceholder) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
@@ -264,7 +272,7 @@ fun CodiQrScannerSheet(
                         enabled = !isPaying && manualReference.isNotBlank(),
                         shape = RoundedCornerShape(12.dp),
                     ) {
-                        Text("Pagar", color = QuetzalTurquoise, fontWeight = FontWeight.Bold)
+                        Text(manualActionLabel, color = QuetzalTurquoise, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -276,7 +284,7 @@ fun CodiQrScannerSheet(
     if (showPermissionDialog) {
         PermissionRationaleOrSettingsDialog(
             title = "Permiso de cámara requerido",
-            rationaleMessage = "KomonBe utiliza la cámara únicamente mientras escaneas el código QR CoDi del conductor y la libera al cerrar esta pantalla.",
+            rationaleMessage = rationaleMessage,
             permanentlyDeniedMessage = "Desactivaste el permiso de cámara de forma permanente. Ábrelo en Ajustes para escanear códigos QR CoDi.",
             isPermanentlyDenied = permissionStatus == HardwarePermissionStatus.PERMANENTLY_DENIED,
             onRetryPermission = {

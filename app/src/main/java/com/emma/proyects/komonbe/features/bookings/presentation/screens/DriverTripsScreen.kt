@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Schedule
@@ -64,9 +65,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emma.proyects.komonbe.core.permissions.rememberLocationPermissionRequester
@@ -77,6 +80,7 @@ import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBeSu
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilGrecaBorder
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternBackground
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternStyle
+import com.emma.proyects.komonbe.features.bookings.presentation.components.CodiQrScannerSheet
 import com.emma.proyects.komonbe.features.bookings.presentation.viewmodels.DriverTripsViewModel
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverPassengerBooking
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverRouteWithBookings
@@ -148,11 +152,33 @@ fun DriverTripsScreen(
         onPreviewPassengerMap = viewModel::openPassengerMapPreview,
         onDismissPassengerPreview = viewModel::dismissPassengerMapPreview,
         onOpenCheckoutQr = onOpenCheckoutQr,
+        onOpenRefundScanner = viewModel::openRefundScanner,
         onDismissStatus = viewModel::dismissStatusMessage,
         onNavigateToExplore = onNavigateToExplore,
         onNavigateToHistory = onNavigateToHistory,
         modifier = modifier,
     )
+
+    if (uiState.isRefundScannerOpen) {
+        val targetAmount = uiState.refundTargetPassenger?.totalAmount ?: 0.0
+        CodiQrScannerSheet(
+            expectedAmountMxn = targetAmount,
+            hasCameraHardware = uiState.hasCameraHardware,
+            isPaying = uiState.isRefundingQr,
+            error = uiState.refundQrError,
+            onDecodeCameraFrame = viewModel::decodeCameraQrFrame,
+            onSubmitScannedPayload = viewModel::submitRefundQr,
+            onDismiss = viewModel::dismissRefundScanner,
+            title = "Escanear QR de reembolso",
+            amountSummaryPrefix = "Reembolso a devolver",
+            permissionBlockedMessage = "Permiso de cámara bloqueado. Habilítalo en Ajustes para escanear el QR de reembolso del pasajero.",
+            permissionPromptMessage = "Autoriza la cámara para escanear el QR de reembolso en el celular del pasajero.",
+            processingMessage = "Procesando reembolso CoDi...",
+            manualPlaceholder = "Referencia RMB-... o URL QR",
+            manualActionLabel = "Reembolsar",
+            rationaleMessage = "KomonBe utiliza la cámara únicamente mientras escaneas el QR de reembolso CoDi del pasajero.",
+        )
+    }
 }
 
 @Composable
@@ -171,6 +197,7 @@ fun DriverTripsContent(
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToHistory: () -> Unit = {},
+    onOpenRefundScanner: (DriverPassengerBooking) -> Unit = {},
 ) {
     val visibleRoutes = uiState.visibleRoutes
     val activeEntry = uiState.activeRouteEntry
@@ -186,6 +213,7 @@ fun DriverTripsContent(
             onCancelRoute = onCancelRoute,
             onPreviewPassengerMap = onPreviewPassengerMap,
             onOpenCheckoutQr = onOpenCheckoutQr,
+            onOpenRefundScanner = onOpenRefundScanner,
             onDismissStatus = onDismissStatus,
             modifier = modifier,
         )
@@ -616,6 +644,7 @@ private fun DriverRouteDetailMapScreen(
     onCancelRoute: () -> Unit,
     onPreviewPassengerMap: (DriverPassengerBooking) -> Unit,
     onOpenCheckoutQr: (Int) -> Unit,
+    onOpenRefundScanner: (DriverPassengerBooking) -> Unit,
     onDismissStatus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -631,7 +660,10 @@ private fun DriverRouteDetailMapScreen(
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
     val activePassengers = uiState.activePassengers
-    val nextPendingPassenger = activePassengers.firstOrNull { !it.status.equals("PAID", ignoreCase = true) }
+    val nextPendingPassenger = activePassengers.firstOrNull {
+        !it.status.equals("PAID", ignoreCase = true) &&
+            !it.status.equals("REFUND_PENDING", ignoreCase = true)
+    }
 
     BottomSheetScaffold(
         modifier = modifier.fillMaxSize(),
@@ -742,6 +774,7 @@ private fun DriverRouteDetailMapScreen(
                                     isInProgress = isInProgress,
                                     onPreviewMap = { onPreviewPassengerMap(passenger) },
                                     onCollectCodi = { onOpenCheckoutQr(passenger.bookingId) },
+                                    onRefundQr = { onOpenRefundScanner(passenger) },
                                 )
                             }
                         }
@@ -819,21 +852,33 @@ private fun DriverRouteDetailMapScreen(
                                     onClick = onCancelRoute,
                                     enabled = !uiState.isUpdatingStatus,
                                     shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                                     border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.6f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 48.dp),
+                                        .heightIn(min = 52.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        imageVector = if (uiState.hasUnrefundedPaidPassengers) {
+                                            Icons.Outlined.QrCodeScanner
+                                        } else {
+                                            Icons.Outlined.DeleteOutline
+                                        },
                                         contentDescription = null,
                                         tint = AlertRed,
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Cancelar ruta publicada",
+                                        text = if (uiState.hasUnrefundedPaidPassengers) {
+                                            "Solicitar QR de reembolso y cancelar (${uiState.unrefundedPaidCount})"
+                                        } else {
+                                            "Cancelar ruta publicada"
+                                        },
                                         color = AlertRed,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
                                         fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
                                     )
                                 }
                             }
@@ -963,10 +1008,16 @@ private fun DriverBookingPassengerCard(
     isInProgress: Boolean,
     onPreviewMap: () -> Unit,
     onCollectCodi: () -> Unit,
+    onRefundQr: () -> Unit,
 ) {
-    val paid = passenger.status.equals("PAID", ignoreCase = true)
-    val (statusLabel, statusBg, statusFg) = when (passenger.status.trim().uppercase()) {
+    val normalizedStatus = passenger.status.trim().uppercase()
+    val paid = normalizedStatus == "PAID"
+    val refundPending = normalizedStatus == "REFUND_PENDING"
+    val requiresRefund = paid || refundPending
+    val (statusLabel, statusBg, statusFg) = when (normalizedStatus) {
         "PAID" -> Triple("PAGADO", JadeLight, OnJadeContainer)
+        "REFUND_PENDING" -> Triple("REEMBOLSO PENDIENTE", IndigoMayaLight, OnIndigoMayaContainer)
+        "REFUNDED" -> Triple("REEMBOLSADO", JadeLight, OnJadeContainer)
         "PENDING_PAYMENT" -> Triple("COBRO PENDIENTE", IndigoMayaLight, OnIndigoMayaContainer)
         "CANCELLED" -> Triple("CANCELADO", AlertRedContainer, OnAlertRedContainer)
         "FAILED" -> Triple("FALLIDO", AlertRedContainer, OnAlertRedContainer)
@@ -1051,10 +1102,11 @@ private fun DriverBookingPassengerCard(
                     )
                 }
 
-                if (!paid && isInProgress) {
+                if (!requiresRefund && isInProgress) {
                     Button(
                         onClick = onCollectCodi,
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = JadeLight,
                             contentColor = OnJadeContainer,
@@ -1073,12 +1125,14 @@ private fun DriverBookingPassengerCard(
                             text = "Cobrar ${RouteFormatters.formatMxn(passenger.totalAmount)}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
                         )
                     }
-                } else if (!paid) {
+                } else if (!requiresRefund) {
                     Button(
                         onClick = onCollectCodi,
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = IndigoMayaLight,
                             contentColor = OnIndigoMayaContainer,
@@ -1091,26 +1145,37 @@ private fun DriverBookingPassengerCard(
                             text = "QR CoDi (${RouteFormatters.formatMxn(passenger.totalAmount)})",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 } else {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                    Button(
+                        onClick = onRefundQr,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (refundPending) QuetzalTurquoise else IndigoMayaLight,
+                            contentColor = if (refundPending) Color.White else IndigoMaya,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CheckCircle,
+                            imageVector = if (refundPending) Icons.Outlined.QrCodeScanner else Icons.Outlined.CheckCircle,
                             contentDescription = null,
-                            tint = QuetzalTurquoise,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Cobro CoDi OK",
+                            text = if (refundPending) {
+                                "Escanear reembolso"
+                            } else {
+                                "Reembolsar QR"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = QuetzalTurquoise,
                             fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }

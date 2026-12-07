@@ -6,6 +6,9 @@ import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownG
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.model.HapticFeedbackType
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
+import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.model.ScannedCodiQr
+import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.usecases.ScanCodiQrUseCase
+import com.emma.proyects.komonbe.features.bookings.domain.usecases.RefundBookingByQrUseCase
 import com.emma.proyects.komonbe.features.bookings.presentation.screens.DriverTripsUIState
 import com.emma.proyects.komonbe.features.notifications.domain.usecases.ObservePushAlertsUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverPassengerBooking
@@ -15,6 +18,7 @@ import com.emma.proyects.komonbe.features.routes.domain.entities.LiveRouteLocati
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
 import com.emma.proyects.komonbe.features.routes.domain.usecases.GetDriverRoutesUseCase
 import com.emma.proyects.komonbe.features.routes.domain.usecases.LiveDriverGpsUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.RequestRouteRefundsUseCase
 import com.emma.proyects.komonbe.features.routes.domain.usecases.UpdateRouteStatusUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -22,12 +26,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 
 @HiltViewModel
 class DriverTripsViewModel @Inject constructor(
     private val getDriverRoutesUseCase: GetDriverRoutesUseCase,
     private val updateRouteStatusUseCase: UpdateRouteStatusUseCase,
+    private val requestRouteRefundsUseCase: RequestRouteRefundsUseCase,
+    private val refundBookingByQrUseCase: RefundBookingByQrUseCase,
+    private val scanCodiQrUseCase: ScanCodiQrUseCase,
     private val getLastKnownGpsUseCase: GetLastKnownGpsUseCase,
     private val observeGpsLocationUseCase: ObserveGpsLocationUseCase,
     private val liveDriverGpsUseCase: LiveDriverGpsUseCase,
@@ -35,7 +43,12 @@ class DriverTripsViewModel @Inject constructor(
     private val triggerHapticFeedbackUseCase: TriggerHapticFeedbackUseCase,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(DriverTripsUIState(isLoading = true))
+    private val _uiState = MutableStateFlow(
+        DriverTripsUIState(
+            isLoading = true,
+            hasCameraHardware = scanCodiQrUseCase.isCameraAvailable(),
+        ),
+    )
     val uiState = _uiState.asStateFlow()
 
     private var gpsBroadcastJob: Job? = null
@@ -204,6 +217,31 @@ class DriverTripsViewModel @Inject constructor(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isUpdatingStatus = true, error = null, statusMessage = null) }
+            if (_uiState.value.hasUnrefundedPaidPassengers) {
+                val pendingCount = _uiState.value.unrefundedPaidCount
+                val refundReqResult = requestRouteRefundsUseCase(route.id)
+                refundReqResult.fold(
+                    onSuccess = {
+                        _uiState.update {
+                            it.copy(
+                                isUpdatingStatus = false,
+                                statusMessage = "Tienes $pendingCount pasajero(s) pagado(s). Se generó su QR de reembolso; escanéalo para devolver el dinero y poder cancelar.",
+                            )
+                        }
+                        refreshRoutes()
+                    },
+                    onFailure = { throwable ->
+                        _uiState.update {
+                            it.copy(
+                                isUpdatingStatus = false,
+                                error = throwable.message ?: "No se pudo solicitar el reembolso QR a los pasajeros",
+                            )
+                        }
+                    },
+                )
+                return@launch
+            }
+
             stopGpsPublisher(clearRouteId = route.id)
             val result = updateRouteStatusUseCase(route.id, RouteStatus.CANCELLED)
             result.fold(
@@ -222,6 +260,82 @@ class DriverTripsViewModel @Inject constructor(
                         it.copy(
                             isUpdatingStatus = false,
                             error = throwable.message ?: "No se pudo cancelar la ruta",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun openRefundScanner(passenger: DriverPassengerBooking) {
+        val routeId = _uiState.value.activeRouteEntry?.route?.id
+        _uiState.update {
+            it.copy(
+                isRefundScannerOpen = true,
+                refundTargetPassenger = passenger,
+                hasCameraHardware = scanCodiQrUseCase.isCameraAvailable(),
+                refundQrError = null,
+            )
+        }
+        if (routeId != null && passenger.status.equals("PAID", ignoreCase = true)) {
+            viewModelScope.launch {
+                requestRouteRefundsUseCase(routeId).onSuccess { refreshRoutes() }
+            }
+        }
+    }
+
+    fun dismissRefundScanner() {
+        if (_uiState.value.isRefundingQr) return
+        _uiState.update {
+            it.copy(
+                isRefundScannerOpen = false,
+                refundTargetPassenger = null,
+                refundQrError = null,
+            )
+        }
+    }
+
+    fun decodeCameraQrFrame(yuvBytes: ByteArray, width: Int, height: Int): ScannedCodiQr? =
+        scanCodiQrUseCase.decodeCameraFrame(yuvBytes, width, height)
+
+    fun submitRefundQr(rawPayload: String) {
+        if (_uiState.value.isRefundingQr) return
+        val parsed = scanCodiQrUseCase.parseRawPayload(rawPayload)
+        if (parsed == null) {
+            _uiState.update {
+                it.copy(refundQrError = "El QR escaneado no corresponde a un reembolso CoDi válido (RMB-...).")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefundingQr = true, refundQrError = null, error = null) }
+            val result = refundBookingByQrUseCase(parsed.rawPayload)
+            result.fold(
+                onSuccess = { confirmation ->
+                    viewModelScope.launch {
+                        triggerHapticFeedbackUseCase(HapticFeedbackType.PAYMENT_CONFIRMED)
+                    }
+                    val formattedAmount = String.format(Locale.US, "%.2f", confirmation.amountPaid)
+                    _uiState.update {
+                        it.copy(
+                            isRefundingQr = false,
+                            isRefundScannerOpen = false,
+                            refundTargetPassenger = null,
+                            refundQrError = null,
+                            statusMessage = "Reembolso CoDi de $$formattedAmount MXN enviado a ${confirmation.passengerName}.",
+                        )
+                    }
+                    refreshRoutes()
+                },
+                onFailure = { throwable ->
+                    viewModelScope.launch {
+                        triggerHapticFeedbackUseCase(HapticFeedbackType.ACTION_ERROR)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isRefundingQr = false,
+                            refundQrError = throwable.message ?: "No se pudo completar el reembolso QR CoDi",
                         )
                     }
                 },

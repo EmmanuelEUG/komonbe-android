@@ -31,8 +31,18 @@ interface BookingsApi {
         @Path("bookingId") bookingId: Int,
     ): CodiOrderResponseDto
 
+    @POST("api/v1/bookings/{bookingId}/refund-qr")
+    suspend fun createRefundQr(
+        @Path("bookingId") bookingId: Int,
+    ): CodiOrderResponseDto
+
     @POST("api/v1/bookings/codi-pay")
     suspend fun payByCodiQr(
+        @Body request: PayCodiQrRequestDto,
+    ): BookingConfirmationDto
+
+    @POST("api/v1/bookings/codi-refund")
+    suspend fun refundByCodiQr(
         @Body request: PayCodiQrRequestDto,
     ): BookingConfirmationDto
 

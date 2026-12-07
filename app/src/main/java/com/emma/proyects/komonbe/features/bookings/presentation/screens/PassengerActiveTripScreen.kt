@@ -1,6 +1,7 @@
 package com.emma.proyects.komonbe.features.bookings.presentation.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.BottomSheetScaffold
@@ -38,26 +42,31 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetScaffoldState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.model.ScannedCodiQr
 import com.emma.proyects.komonbe.features.auth.domain.entities.computeInitials
 import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErrorBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBePrimaryButton
@@ -67,7 +76,9 @@ import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPa
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternStyle
 import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
+import com.emma.proyects.komonbe.features.bookings.domain.entities.CodiOrder
 import com.emma.proyects.komonbe.features.bookings.presentation.components.CodiQrScannerSheet
+import com.emma.proyects.komonbe.features.bookings.presentation.utils.QrBitmapRenderer
 import com.emma.proyects.komonbe.features.bookings.presentation.viewmodels.PassengerTripsViewModel
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
@@ -87,6 +98,8 @@ import com.emma.proyects.komonbe.ui.theme.OnTextileLilacContainer
 import com.emma.proyects.komonbe.ui.theme.QuetzalTurquoise
 import com.emma.proyects.komonbe.ui.theme.SurfaceCard
 import com.emma.proyects.komonbe.ui.theme.TextileLilac
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
@@ -106,6 +119,7 @@ fun PassengerActiveTripScreen(
         onRefreshClick = viewModel::refreshBookings,
         onSelectBooking = viewModel::selectBooking,
         onOpenQrScanner = viewModel::openQrScanner,
+        onOpenRefundQr = viewModel::openRefundQrSheet,
         onCancelBooking = viewModel::cancelActiveBooking,
         onDismissStatus = viewModel::dismissStatusMessage,
         onNavigateToExplore = onNavigateToExplore,
@@ -125,6 +139,16 @@ fun PassengerActiveTripScreen(
             onDismiss = viewModel::dismissQrScanner,
         )
     }
+
+    if (uiState.isRefundSheetOpen) {
+        PassengerRefundQrSheet(
+            isLoading = uiState.isLoadingRefundQr,
+            order = uiState.refundOrder,
+            error = uiState.refundError,
+            onRetry = viewModel::openRefundQrSheet,
+            onDismiss = viewModel::dismissRefundQrSheet,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,6 +158,7 @@ fun PassengerActiveTripContent(
     onRefreshClick: () -> Unit,
     onSelectBooking: (Int) -> Unit,
     onOpenQrScanner: () -> Unit = {},
+    onOpenRefundQr: () -> Unit = {},
     onCancelBooking: () -> Unit,
     onDismissStatus: () -> Unit,
     onNavigateToExplore: () -> Unit,
@@ -452,6 +477,76 @@ fun PassengerActiveTripContent(
                                 Text(
                                     text = "Pagar CoDi (Escanear QR del conductor)",
                                     fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+
+                        if (booking.status == BookingStatus.REFUND_PENDING) {
+                            Surface(
+                                color = IndigoMayaLight,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, IndigoMaya.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "El conductor solicitó cancelar el viaje. Muestra este QR CoDi al conductor para recibir la devolución de ${RouteFormatters.formatMxn(booking.amount)} MXN.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = IndigoMaya,
+                                    )
+                                    Button(
+                                        onClick = onOpenRefundQr,
+                                        enabled = !uiState.isOfflineMode,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = IndigoMaya,
+                                            contentColor = Color.White,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.QrCode2,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Mostrar mi QR de reembolso CoDi",
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (booking.status == BookingStatus.PAID) {
+                            OutlinedButton(
+                                onClick = onOpenRefundQr,
+                                enabled = !uiState.isOfflineMode,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, IndigoMaya),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 46.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.QrCode2,
+                                    contentDescription = null,
+                                    tint = IndigoMaya,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Generar QR de reembolso CoDi",
+                                    color = IndigoMaya,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
                                 )
                             }
                         }
@@ -549,13 +644,15 @@ fun PassengerActiveTripContent(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         val statusBg = when (booking.status) {
-                            BookingStatus.PAID -> JadeLight
+                            BookingStatus.PAID, BookingStatus.REFUNDED -> JadeLight
                             BookingStatus.CANCELLED, BookingStatus.FAILED -> Color(0xFFFEE2E2)
+                            BookingStatus.REFUND_PENDING -> IndigoMayaLight
                             else -> TextileLilac
                         }
                         val statusFg = when (booking.status) {
-                            BookingStatus.PAID -> OnJadeContainer
+                            BookingStatus.PAID, BookingStatus.REFUNDED -> OnJadeContainer
                             BookingStatus.CANCELLED, BookingStatus.FAILED -> AlertRed
+                            BookingStatus.REFUND_PENDING -> IndigoMaya
                             else -> OnTextileLilacContainer
                         }
                         Surface(
@@ -662,6 +759,108 @@ fun PassengerActiveTripContent(
                     )
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PassengerRefundQrSheet(
+    isLoading: Boolean,
+    order: CodiOrder?,
+    error: String?,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val qrBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = order?.qrPayload) {
+        value = order?.qrPayload?.let { payload ->
+            withContext(Dispatchers.Default) {
+                QrBitmapRenderer.generateBitmap(payload, sizePx = 520)
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = SurfaceCard,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "QR CoDi de reembolso",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = ObsidianInk,
+            )
+            Text(
+                text = "El conductor debe escanear este QR para devolver tu pago antes de cancelar el viaje.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MountainSlate,
+                textAlign = TextAlign.Center,
+            )
+
+            when {
+                isLoading -> {
+                    CircularProgressIndicator(color = IndigoMaya)
+                    Text("Generando QR de reembolso CoDi...", color = MountainSlate)
+                }
+                error != null -> {
+                    InlineErrorBanner(message = error)
+                    OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                        Text("Reintentar", color = IndigoMaya)
+                    }
+                }
+                order != null -> {
+                    Text(
+                        text = "${RouteFormatters.formatMxn(order.amount)} MXN",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = QuetzalTurquoise,
+                    )
+                    Text(
+                        text = "Referencia: ${order.codiReference}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MountainSlate,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(220.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val bmp = qrBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Código QR CoDi de reembolso",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            CircularProgressIndicator(color = IndigoMaya)
+                        }
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Cerrar", color = IndigoMaya)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }

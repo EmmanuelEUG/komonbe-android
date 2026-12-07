@@ -58,5 +58,6 @@ private fun TripRoute.isFinishedOrCancelled(): Boolean =
 private fun Booking.isFinishedOrCancelled(route: TripRoute?): Boolean =
     status == BookingStatus.CANCELLED ||
         status == BookingStatus.FAILED ||
+        status == BookingStatus.REFUNDED ||
         route?.status == RouteStatus.COMPLETED ||
         route?.status == RouteStatus.CANCELLED
