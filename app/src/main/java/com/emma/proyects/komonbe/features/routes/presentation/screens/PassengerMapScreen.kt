@@ -3,6 +3,7 @@ package com.emma.proyects.komonbe.features.routes.presentation.screens
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
@@ -186,6 +189,7 @@ fun PassengerMapContent(
 ) {
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     var isSearchExpanded by rememberSaveable { mutableStateOf(true) }
+    var isRouteCardVisible by remember { mutableStateOf(true) }
     val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberStandardBottomSheetState(
         initialValue = SheetValue.PartiallyExpanded,
@@ -251,19 +255,32 @@ fun PassengerMapContent(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FloatingPassengerSearchCard(
-                    uiState = uiState,
-                    expanded = isSearchExpanded,
-                    onToggleExpanded = { isSearchExpanded = !isSearchExpanded },
-                    onSelectPointTarget = onSelectPointTarget,
-                    onSelectPreset = onSelectPreset,
-                    onSwapPoints = onSwapPoints,
-                    onOpenTimePicker = { showTimePicker = true },
-                    onWalkRadiusSelected = onWalkRadiusSelected,
-                    onSeatsSelected = onSeatsSelected,
-                    onSearchClick = triggerSearchAndExpand,
-                    onNavigateToProfile = onNavigateToProfile,
-                )
+                AnimatedContent(
+                    targetState = isRouteCardVisible,
+                    label = "route_card_visibility",
+                ) { cardVisible ->
+                    if (cardVisible) {
+                        FloatingPassengerSearchCard(
+                            uiState = uiState,
+                            expanded = isSearchExpanded,
+                            onToggleExpanded = { isSearchExpanded = !isSearchExpanded },
+                            onHideCard = { isRouteCardVisible = false },
+                            onSelectPointTarget = onSelectPointTarget,
+                            onSelectPreset = onSelectPreset,
+                            onSwapPoints = onSwapPoints,
+                            onOpenTimePicker = { showTimePicker = true },
+                            onWalkRadiusSelected = onWalkRadiusSelected,
+                            onSeatsSelected = onSeatsSelected,
+                            onSearchClick = triggerSearchAndExpand,
+                            onNavigateToProfile = onNavigateToProfile,
+                        )
+                    } else {
+                        CollapsedRouteToggleBar(
+                            onShowCard = { isRouteCardVisible = true },
+                            onNavigateToProfile = onNavigateToProfile,
+                        )
+                    }
+                }
 
                 AnimatedVisibility(visible = uiState.infoNotice != null) {
                     KomonBeSuccessBanner(
@@ -332,12 +349,73 @@ fun PassengerMapContent(
     }
 }
 
+@Composable
+private fun CollapsedRouteToggleBar(
+    onShowCard: () -> Unit,
+    onNavigateToProfile: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            onClick = onShowCard,
+            color = SurfaceCard,
+            shape = RoundedCornerShape(50),
+            border = BorderStroke(1.dp, LightThreadOutline),
+            shadowElevation = 6.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Visibility,
+                    contentDescription = null,
+                    tint = IndigoMaya,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "Mostrar ruta",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ObsidianInk,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+
+        Surface(
+            onClick = onNavigateToProfile,
+            color = SurfaceCard,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, LightThreadOutline),
+            shadowElevation = 6.dp,
+            modifier = Modifier.size(44.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Person,
+                    contentDescription = "Ir a Mi Cuenta",
+                    tint = ObsidianInk,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FloatingPassengerSearchCard(
     uiState: PassengerMapUIState,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
+    onHideCard: () -> Unit,
     onSelectPointTarget: (MapPointTarget) -> Unit,
     onSelectPreset: (PlacePreset) -> Unit,
     onSwapPoints: () -> Unit,
@@ -361,6 +439,71 @@ private fun FloatingPassengerSearchCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Surface(
+                    onClick = onHideCard,
+                    color = HighlandMist,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, LightThreadOutline),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.VisibilityOff,
+                            contentDescription = "Ocultar tarjeta de ruta",
+                            tint = MountainSlate,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Ocultar",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MountainSlate,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    IconButton(
+                        onClick = onToggleExpanded,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (expanded) {
+                                Icons.Outlined.ExpandLess
+                            } else {
+                                Icons.Outlined.ExpandMore
+                            },
+                            contentDescription = if (expanded) "Colapsar buscador" else "Expandir buscador",
+                            tint = MountainSlate,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onNavigateToProfile,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Person,
+                            contentDescription = "Ir a Mi Cuenta",
+                            tint = ObsidianInk,
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -393,32 +536,6 @@ private fun FloatingPassengerSearchCard(
                             tint = IndigoMaya,
                         )
                     }
-                }
-
-                IconButton(
-                    onClick = onToggleExpanded,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = if (expanded) {
-                            Icons.Outlined.ExpandLess
-                        } else {
-                            Icons.Outlined.ExpandMore
-                        },
-                        contentDescription = if (expanded) "Ocultar buscador" else "Mostrar buscador",
-                        tint = MountainSlate,
-                    )
-                }
-
-                IconButton(
-                    onClick = onNavigateToProfile,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Person,
-                        contentDescription = "Ir a Mi Cuenta",
-                        tint = ObsidianInk,
-                    )
                 }
             }
 
