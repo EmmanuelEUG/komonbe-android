@@ -28,15 +28,15 @@ data class DriverTripsUIState(
             ?: visibleRoutes.firstOrNull { it.route.status == RouteStatus.IN_PROGRESS }
             ?: visibleRoutes.firstOrNull()
 
+    val activePassengers: List<DriverPassengerBooking>
+        get() = activeRouteEntry?.activeBookings().orEmpty()
+
     val bookedCount: Int
-        get() = activeRouteEntry?.passengers?.count { !it.status.equals("CANCELLED", ignoreCase = true) } ?: 0
+        get() = activePassengers.size
 
     val paidCount: Int
-        get() = activeRouteEntry?.passengers?.count { it.status.equals("PAID", ignoreCase = true) } ?: 0
+        get() = activePassengers.count { it.status.equals("PAID", ignoreCase = true) }
 
     val expectedToCollectTotal: Double
-        get() = activeRouteEntry?.passengers
-            ?.filter { !it.status.equals("CANCELLED", ignoreCase = true) }
-            ?.sumOf { it.totalAmount }
-            ?: 0.0
+        get() = activePassengers.sumOf { it.totalAmount }
 }

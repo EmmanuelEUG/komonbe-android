@@ -87,6 +87,7 @@ import com.emma.proyects.komonbe.features.routes.domain.utils.RouteFormatters
 import com.emma.proyects.komonbe.features.routes.presentation.components.KomonBeMapView
 import com.emma.proyects.komonbe.features.routes.presentation.components.MapPinOverlay
 import com.emma.proyects.komonbe.ui.theme.AlertRed
+import com.emma.proyects.komonbe.ui.theme.AlertRedContainer
 import com.emma.proyects.komonbe.ui.theme.HighlandMist
 import com.emma.proyects.komonbe.ui.theme.IndigoMaya
 import com.emma.proyects.komonbe.ui.theme.IndigoMayaLight
@@ -95,6 +96,7 @@ import com.emma.proyects.komonbe.ui.theme.KomonBeTheme
 import com.emma.proyects.komonbe.ui.theme.LightThreadOutline
 import com.emma.proyects.komonbe.ui.theme.MountainSlate
 import com.emma.proyects.komonbe.ui.theme.ObsidianInk
+import com.emma.proyects.komonbe.ui.theme.OnAlertRedContainer
 import com.emma.proyects.komonbe.ui.theme.OnIndigoMayaContainer
 import com.emma.proyects.komonbe.ui.theme.OnJadeContainer
 import com.emma.proyects.komonbe.ui.theme.OnTextileLilacContainer
@@ -448,7 +450,7 @@ private fun DriverPublishedTripCard(
     onClick: () -> Unit,
 ) {
     val route = entry.route
-    val activePassengers = entry.passengers.filter { !it.status.equals("CANCELLED", ignoreCase = true) }
+    val activePassengers = entry.activeBookings()
     val statusBadge = when (route.status) {
         RouteStatus.IN_PROGRESS -> "En curso • GPS vivo" to JadeLight
         RouteStatus.COMPLETED -> "Finalizada" to HighlandMist
@@ -628,7 +630,8 @@ private fun DriverRouteDetailMapScreen(
         skipHiddenState = true,
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
-    val nextPendingPassenger = entry.passengers.firstOrNull { !it.status.equals("PAID", ignoreCase = true) }
+    val activePassengers = uiState.activePassengers
+    val nextPendingPassenger = activePassengers.firstOrNull { !it.status.equals("PAID", ignoreCase = true) }
 
     BottomSheetScaffold(
         modifier = modifier.fillMaxSize(),
@@ -714,7 +717,7 @@ private fun DriverRouteDetailMapScreen(
                             color = ObsidianInk,
                         )
 
-                        if (entry.passengers.isEmpty()) {
+                        if (activePassengers.isEmpty()) {
                             Surface(
                                 color = SurfaceCard,
                                 shape = RoundedCornerShape(14.dp),
@@ -733,7 +736,7 @@ private fun DriverRouteDetailMapScreen(
                                 )
                             }
                         } else {
-                            entry.passengers.forEach { passenger ->
+                            activePassengers.forEach { passenger ->
                                 DriverBookingPassengerCard(
                                     passenger = passenger,
                                     isInProgress = isInProgress,
@@ -849,7 +852,7 @@ private fun DriverRouteDetailMapScreen(
                 liveDriverPoint = if (isInProgress) uiState.liveDriverPoint ?: originPoint else null,
                 originBadge = "Or",
                 destinationBadge = "Ds",
-                extraPins = entry.passengers.map { passenger ->
+                extraPins = activePassengers.map { passenger ->
                     MapPinOverlay(
                         point = passenger.pickupPoint,
                         badge = "P",
@@ -962,6 +965,13 @@ private fun DriverBookingPassengerCard(
     onCollectCodi: () -> Unit,
 ) {
     val paid = passenger.status.equals("PAID", ignoreCase = true)
+    val (statusLabel, statusBg, statusFg) = when (passenger.status.trim().uppercase()) {
+        "PAID" -> Triple("PAGADO", JadeLight, OnJadeContainer)
+        "PENDING_PAYMENT" -> Triple("COBRO PENDIENTE", IndigoMayaLight, OnIndigoMayaContainer)
+        "CANCELLED" -> Triple("CANCELADO", AlertRedContainer, OnAlertRedContainer)
+        "FAILED" -> Triple("FALLIDO", AlertRedContainer, OnAlertRedContainer)
+        else -> Triple("RESERVADO", TextileLilac, OnTextileLilacContainer)
+    }
     Surface(
         color = SurfaceCard,
         shape = RoundedCornerShape(16.dp),
@@ -1008,14 +1018,14 @@ private fun DriverBookingPassengerCard(
                     )
                 }
                 Surface(
-                    color = if (paid) JadeLight else TextileLilac,
+                    color = statusBg,
                     shape = RoundedCornerShape(50),
                 ) {
                     Text(
-                        text = if (paid) "PAGADO" else "RESERVADO",
+                        text = statusLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (paid) OnJadeContainer else OnTextileLilacContainer,
+                        color = statusFg,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }

@@ -96,13 +96,6 @@ internal fun TripDetailSheetBody(
     reservationError: String?,
     onConfirmReserve: () -> Unit,
 ) {
-    val plateToken = match.vehicleLabel
-        .split("•", "-")
-        .lastOrNull()
-        ?.trim()
-        ?.takeIf { it.length >= 4 }
-        ?: "KMB-MVP"
-
     TzotzilPatternBackground(
         style = TzotzilPatternStyle.LIGHT_MIST,
         fillMaxSize = false,
@@ -123,54 +116,22 @@ internal fun TripDetailSheetBody(
                 color = ObsidianInk,
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Conductor: ${match.driverName}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ObsidianInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = match.vehicleLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MountainSlate,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    color = SurfaceCard,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, ObsidianInk),
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = "CHIAPAS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MountainSlate,
-                        )
-                        Text(
-                            text = plateToken,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ObsidianInk,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Conductor: ${match.driverName}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ObsidianInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = match.vehicleLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MountainSlate,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

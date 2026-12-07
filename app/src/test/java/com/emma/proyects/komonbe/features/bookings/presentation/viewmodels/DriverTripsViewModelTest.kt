@@ -204,4 +204,34 @@ class DriverTripsViewModelTest {
         assertEquals("Ruta #33 cancelada", vm.uiState.value.statusMessage)
         coVerify(exactly = 1) { routesRepository.updateRouteStatus(33, RouteStatus.CANCELLED) }
     }
+
+    @Test
+    fun `cancelled booking is excluded from activePassengers when same passenger rebooks`() =
+        runTest(dispatcher) {
+            val cancelledBooking = DriverPassengerBooking(
+                bookingId = 44,
+                passengerName = "Emiliano Maza Alcántara",
+                pickupLabel = "Mi ubicación",
+                dropoffLabel = "UPChiapas",
+                pickupPoint = LatLngPoint(16.7530, -93.1157),
+                dropoffPoint = LatLngPoint(16.6156, -93.0912),
+                subDistanceKm = 14.2,
+                driverContribution = 19.17,
+                totalAmount = 21.09,
+                status = "CANCELLED",
+            )
+            val activeRebooked = cancelledBooking.copy(bookingId = 45, status = "RESERVED")
+            val entry = DriverRouteWithBookings(
+                route = baseRoute.copy(availableSeats = 2, totalSeatsOffered = 3),
+                passengers = listOf(cancelledBooking, activeRebooked),
+            )
+            coEvery { routesRepository.getDriverActiveRoutes() } returns Result.success(listOf(entry))
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            assertEquals(1, vm.uiState.value.bookedCount)
+            assertEquals(listOf(45), vm.uiState.value.activePassengers.map { it.bookingId })
+            assertEquals(21.09, vm.uiState.value.expectedToCollectTotal, 0.01)
+        }
 }

@@ -303,9 +303,7 @@ private fun OfflineHistoryBanner() {
 private fun DriverHistoryCard(entry: DriverRouteWithBookings) {
     val route = entry.route
     val (badgeBg, badgeFg) = routeStatusBadgeColors(route.status)
-    val activePassengers = entry.passengers.filter {
-        !it.status.equals("CANCELLED", ignoreCase = true)
-    }
+    val activePassengers = entry.activeBookings()
     val collectedAmount = activePassengers.sumOf { it.totalAmount }
 
     Surface(
