@@ -46,7 +46,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.emma.proyects.komonbe.features.auth.presentation.components.CarpoolTrustBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErrorBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBeBrandEmblem
 import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBePrimaryButton
@@ -260,10 +259,6 @@ fun LoginContent(
                             isLoading = uiState.isLoading,
                             onClick = onLoginClick,
                         )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        CarpoolTrustBanner()
                     }
                 }
 
