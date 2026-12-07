@@ -1,17 +1,23 @@
 package com.emma.proyects.komonbe.features.bookings.presentation.viewmodels
 
-import com.emma.proyects.komonbe.core.firebase.FirebasePushManager
-import com.emma.proyects.komonbe.core.firebase.InAppPushNotification
-import com.emma.proyects.komonbe.core.firebase.LiveGpsRepository
-import com.emma.proyects.komonbe.core.location.DeviceGpsSample
-import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
+import com.emma.proyects.komonbe.core.hardware.gps.domain.GpsRepository
+import com.emma.proyects.komonbe.core.hardware.gps.domain.model.GpsLocationModel
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.HapticRepository
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
+import com.emma.proyects.komonbe.features.notifications.domain.entities.PushAlert
+import com.emma.proyects.komonbe.features.notifications.domain.repositories.PushRepository
+import com.emma.proyects.komonbe.features.notifications.domain.usecases.ObservePushAlertsUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverPassengerBooking
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverRouteWithBookings
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
 import com.emma.proyects.komonbe.features.routes.domain.entities.TripRoute
+import com.emma.proyects.komonbe.features.routes.domain.repositories.RealtimeGpsRepository
 import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
 import com.emma.proyects.komonbe.features.routes.domain.usecases.GetDriverRoutesUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.LiveDriverGpsUseCase
 import com.emma.proyects.komonbe.features.routes.domain.usecases.UpdateRouteStatusUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -38,9 +44,10 @@ class DriverTripsViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private lateinit var routesRepository: RoutesRepository
-    private lateinit var deviceLocationHelper: DeviceLocationHelper
-    private lateinit var liveGpsRepository: LiveGpsRepository
-    private lateinit var firebasePushManager: FirebasePushManager
+    private lateinit var gpsRepository: GpsRepository
+    private lateinit var realtimeGpsRepository: RealtimeGpsRepository
+    private lateinit var pushRepository: PushRepository
+    private lateinit var hapticRepository: HapticRepository
 
     private val baseRoute = TripRoute(
         id = 12,
@@ -85,22 +92,27 @@ class DriverTripsViewModelTest {
     fun setup() {
         Dispatchers.setMain(dispatcher)
         routesRepository = mockk()
-        deviceLocationHelper = mockk {
-            every { getLastKnownSample() } returns DeviceGpsSample(
+        gpsRepository = mockk {
+            every { hasLocationPermission() } returns true
+            every { getLastKnownLocation() } returns GpsLocationModel(
                 point = LatLngPoint(16.7530, -93.1157),
                 speedKmh = 35.0,
                 headingDeg = 120.0,
             )
-            every { observeGpsSamples(any(), any()) } returns flowOf(
-                DeviceGpsSample(LatLngPoint(16.7400, -93.1100), 40.0, 140.0),
+            every { observeLocationStream(any(), any()) } returns flowOf(
+                GpsLocationModel(LatLngPoint(16.7400, -93.1100), 40.0, 140.0),
             )
         }
-        liveGpsRepository = mockk {
+        realtimeGpsRepository = mockk {
             coEvery { publishDriverLocation(any()) } just runs
             coEvery { clearRouteLocation(any()) } just runs
         }
-        firebasePushManager = mockk {
-            every { inAppNotifications } returns MutableSharedFlow<InAppPushNotification>()
+        pushRepository = mockk {
+            every { observeInAppAlerts() } returns MutableSharedFlow<PushAlert>()
+        }
+        hapticRepository = mockk {
+            every { isHapticAvailable() } returns false
+            coEvery { playFeedback(any()) } returns Result.success(Unit)
         }
     }
 
@@ -112,9 +124,11 @@ class DriverTripsViewModelTest {
     private fun createViewModel() = DriverTripsViewModel(
         getDriverRoutesUseCase = GetDriverRoutesUseCase(routesRepository),
         updateRouteStatusUseCase = UpdateRouteStatusUseCase(routesRepository),
-        deviceLocationHelper = deviceLocationHelper,
-        liveGpsRepository = liveGpsRepository,
-        firebasePushManager = firebasePushManager,
+        getLastKnownGpsUseCase = GetLastKnownGpsUseCase(gpsRepository),
+        observeGpsLocationUseCase = ObserveGpsLocationUseCase(gpsRepository),
+        liveDriverGpsUseCase = LiveDriverGpsUseCase(realtimeGpsRepository),
+        observePushAlertsUseCase = ObservePushAlertsUseCase(pushRepository),
+        triggerHapticFeedbackUseCase = TriggerHapticFeedbackUseCase(hapticRepository),
     )
 
     @Test
@@ -136,7 +150,7 @@ class DriverTripsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(RouteStatus.IN_PROGRESS, vm.uiState.value.activeRouteEntry?.route?.status)
-        coVerify(atLeast = 1) { liveGpsRepository.publishDriverLocation(match { it.routeId == 12 }) }
+        coVerify(atLeast = 1) { realtimeGpsRepository.publishDriverLocation(match { it.routeId == 12 }) }
     }
 
     @Test
@@ -154,7 +168,40 @@ class DriverTripsViewModelTest {
         vm.completeTrip()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { liveGpsRepository.clearRouteLocation(12) }
+        coVerify(exactly = 1) { realtimeGpsRepository.clearRouteLocation(12) }
         coVerify(exactly = 1) { routesRepository.updateRouteStatus(12, RouteStatus.COMPLETED) }
+    }
+
+    @Test
+    fun `unstarted zero-passenger route stays visible and opens map detail then cancels`() = runTest(dispatcher) {
+        val emptyEntry = DriverRouteWithBookings(route = baseRoute.copy(id = 33, status = RouteStatus.ACTIVE), passengers = emptyList())
+        val cancelledRoute = emptyEntry.route.copy(status = RouteStatus.CANCELLED)
+        coEvery { routesRepository.getDriverActiveRoutes() } returnsMany listOf(
+            Result.success(listOf(emptyEntry)),
+            Result.success(emptyList()),
+        )
+        coEvery { routesRepository.updateRouteStatus(33, RouteStatus.CANCELLED) } returns Result.success(cancelledRoute)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(1, vm.uiState.value.visibleRoutes.size)
+        assertEquals(33, vm.uiState.value.visibleRoutes.first().route.id)
+        assertEquals(false, vm.uiState.value.isViewingDetail)
+
+        vm.openRouteDetail(33)
+        assertEquals(true, vm.uiState.value.isViewingDetail)
+        assertEquals(33, vm.uiState.value.activeRouteEntry?.route?.id)
+
+        vm.closeRouteDetail()
+        assertEquals(false, vm.uiState.value.isViewingDetail)
+
+        vm.openRouteDetail(33)
+        vm.cancelRoute()
+        advanceUntilIdle()
+
+        assertEquals(false, vm.uiState.value.isViewingDetail)
+        assertEquals("Ruta #33 cancelada", vm.uiState.value.statusMessage)
+        coVerify(exactly = 1) { routesRepository.updateRouteStatus(33, RouteStatus.CANCELLED) }
     }
 }

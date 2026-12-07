@@ -2,7 +2,6 @@ package com.emma.proyects.komonbe.core.realtime
 
 import com.emma.proyects.komonbe.core.di.ApiBaseUrl
 import com.emma.proyects.komonbe.core.network.TokenProvider
-import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +13,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -34,7 +35,7 @@ import kotlin.math.min
 @Singleton
 class KomonBeWebSocketClient @Inject constructor(
     private val okHttpClient: OkHttpClient,
-    private val gson: Gson,
+    private val json: Json,
     private val tokenProvider: TokenProvider,
     @param:ApiBaseUrl private val baseUrl: String,
 ) {
@@ -103,7 +104,7 @@ class KomonBeWebSocketClient @Inject constructor(
             heading = heading,
             timestamp = Instant.now().toString(),
         )
-        return socket.send(gson.toJson(frame))
+        return socket.send(json.encodeToString(frame))
     }
 
     fun sendPing(): Boolean {
@@ -112,11 +113,11 @@ class KomonBeWebSocketClient @Inject constructor(
             type = "PING",
             timestamp = Instant.now().toString(),
         )
-        return socket.send(gson.toJson(frame))
+        return socket.send(json.encodeToString(frame))
     }
 
     internal fun handleIncomingRawMessage(text: String) {
-        val frame = runCatching { gson.fromJson(text, IncomingWsFrameDto::class.java) }.getOrNull() ?: return
+        val frame = runCatching { json.decodeFromString<IncomingWsFrameDto>(text) }.getOrNull() ?: return
         when (frame.type.uppercase()) {
             "CONNECTED" -> {
                 reconnectAttempt = 0

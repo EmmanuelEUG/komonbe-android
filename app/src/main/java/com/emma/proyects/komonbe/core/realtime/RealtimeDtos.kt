@@ -1,11 +1,14 @@
 package com.emma.proyects.komonbe.core.realtime
 
+import kotlinx.serialization.Serializable
+
 enum class RealtimeConnectionState {
     DISCONNECTED,
     CONNECTING,
     CONNECTED,
 }
 
+@Serializable
 data class OutgoingWsFrameDto(
     val type: String,
     val routeId: Int? = null,
@@ -16,6 +19,7 @@ data class OutgoingWsFrameDto(
     val timestamp: String? = null,
 )
 
+@Serializable
 data class IncomingWsFrameDto(
     val type: String = "",
     val userId: Int? = null,

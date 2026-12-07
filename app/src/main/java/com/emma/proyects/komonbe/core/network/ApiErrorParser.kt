@@ -1,7 +1,7 @@
 package com.emma.proyects.komonbe.core.network
 
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.ErrorResponseDto
-import com.google.gson.Gson
+import kotlinx.serialization.json.Json
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.ConnectException
@@ -12,11 +12,11 @@ import java.net.UnknownHostException
  * Translates Ktor ErrorResponseDto JSON and network exceptions into structured ApiException.
  */
 class ApiErrorParser(
-    private val gson: Gson,
+    private val json: Json,
 ) {
     fun parseHttpError(statusCode: Int, errorBody: String?): ApiException {
         if (!errorBody.isNullOrBlank()) {
-            val parsed = runCatching { gson.fromJson(errorBody, ErrorResponseDto::class.java) }.getOrNull()
+            val parsed = runCatching { json.decodeFromString<ErrorResponseDto>(errorBody) }.getOrNull()
             if (parsed != null && !parsed.message.isNullOrBlank()) {
                 return ApiException(
                     code = parsed.code,

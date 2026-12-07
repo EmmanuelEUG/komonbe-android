@@ -1,5 +1,8 @@
 package com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 data class CreateBookingRequestDto(
     val routeId: Int,
     val pickupLat: Double,
@@ -10,6 +13,7 @@ data class CreateBookingRequestDto(
     val dropoffLabel: String? = null,
 )
 
+@Serializable
 data class BookingDto(
     val bookingId: Int = 0,
     val routeId: Int = 0,
@@ -29,6 +33,7 @@ data class BookingDto(
     val codiReference: String? = null,
 )
 
+@Serializable
 data class CodiOrderResponseDto(
     val bookingId: Int = 0,
     val routeId: Int = 0,
@@ -44,6 +49,24 @@ data class CodiOrderResponseDto(
     val expiresAt: String = "",
 )
 
+@Serializable
+data class PayCodiQrRequestDto(
+    val qrPayload: String,
+)
+
+@Serializable
+data class BookingConfirmationDto(
+    val bookingId: Int = 0,
+    val routeId: Int = 0,
+    val status: String = "PAID",
+    val paidAt: String? = null,
+    val passengerName: String = "",
+    val amountPaid: Double = 0.0,
+    val driverNotified: Boolean = false,
+    val passengerNotified: Boolean = false,
+)
+
+@Serializable
 data class PaymentStatusResponseDto(
     val bookingId: Int = 0,
     val codiReference: String? = null,

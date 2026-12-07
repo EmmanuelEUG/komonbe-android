@@ -26,6 +26,7 @@ enum class RouteStatus(val apiValue: String, val label: String) {
 data class RoutePreviewParams(
     val origin: LatLngPoint,
     val destination: LatLngPoint,
+    val waypoints: List<LatLngPoint> = emptyList(),
 )
 
 data class RoutePreview(
@@ -46,6 +47,7 @@ data class CreateRouteParams(
     val destination: LatLngPoint,
     val departureTimeIso: String,
     val availableSeats: Int,
+    val waypoints: List<LatLngPoint> = emptyList(),
 )
 
 data class TripRoute(

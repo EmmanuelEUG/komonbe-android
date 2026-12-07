@@ -1,8 +1,5 @@
 package com.emma.proyects.komonbe.features.routes.presentation.screens
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -80,6 +77,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.emma.proyects.komonbe.core.permissions.rememberLocationPermissionRequester
 import com.emma.proyects.komonbe.features.auth.domain.entities.computeInitials
 import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErrorBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBePrimaryButton
@@ -116,13 +114,10 @@ fun PassengerMapScreen(
     viewModel: PassengerMapViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            viewModel.onCenterMapClick()
-        }
+    val requestLocationPermission = rememberLocationPermissionRequester(
+        autoRequestOnEnter = true,
+    ) {
+        viewModel.initializeOriginWithGps()
     }
 
     LaunchedEffect(uiState.createdBooking?.bookingId) {
@@ -136,14 +131,18 @@ fun PassengerMapScreen(
         uiState = uiState,
         onSelectPointTarget = viewModel::selectPointTarget,
         onMapTap = viewModel::onMapTapped,
+        onOriginDragged = viewModel::onOriginDragged,
+        onDestinationDragged = viewModel::onDestinationDragged,
+        onOriginMarkerTap = viewModel::onOriginMarkerClicked,
+        onDestinationMarkerTap = viewModel::onDestinationMarkerClicked,
         onSelectPreset = viewModel::selectPreset,
         onSwapPoints = viewModel::swapOriginAndDestination,
         onArrivalTimeSelected = viewModel::onArrivalTimeSelected,
         onWalkRadiusSelected = viewModel::onWalkRadiusSelected,
         onSeatsSelected = viewModel::onSeatsSelected,
         onCenterMapClick = {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
             viewModel.onCenterMapClick()
+            requestLocationPermission()
         },
         onSearchClick = viewModel::searchRoutes,
         onExpandRadiusClick = viewModel::expandWalkRadiusAndRetry,
@@ -173,6 +172,10 @@ fun PassengerMapContent(
     uiState: PassengerMapUIState,
     onSelectPointTarget: (MapPointTarget) -> Unit,
     onMapTap: (LatLngPoint) -> Unit,
+    onOriginDragged: (LatLngPoint) -> Unit,
+    onDestinationDragged: (LatLngPoint) -> Unit,
+    onOriginMarkerTap: () -> Unit,
+    onDestinationMarkerTap: () -> Unit,
     onSelectPreset: (PlacePreset) -> Unit,
     onSwapPoints: () -> Unit,
     onArrivalTimeSelected: (Int, Int) -> Unit,
@@ -189,7 +192,7 @@ fun PassengerMapContent(
 ) {
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     var isSearchExpanded by rememberSaveable { mutableStateOf(true) }
-    var isRouteCardVisible by remember { mutableStateOf(true) }
+    var isRouteCardVisible by rememberSaveable { mutableStateOf(true) }
     val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberStandardBottomSheetState(
         initialValue = SheetValue.PartiallyExpanded,
@@ -244,6 +247,11 @@ fun PassengerMapContent(
                 selectedMatch = uiState.selectedMatch,
                 cameraFocusTrigger = uiState.cameraFocusTrigger,
                 onMapTap = onMapTap,
+                draggableMarkers = true,
+                onOriginMoved = onOriginDragged,
+                onDestinationMoved = onDestinationDragged,
+                onOriginTap = onOriginMarkerTap,
+                onDestinationTap = onDestinationMarkerTap,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -365,22 +373,21 @@ private fun CollapsedRouteToggleBar(
             shape = RoundedCornerShape(50),
             border = BorderStroke(1.dp, LightThreadOutline),
             shadowElevation = 6.dp,
+            modifier = Modifier.heightIn(min = 44.dp),
         ) {
             Row(
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Visibility,
-                    contentDescription = null,
+                    contentDescription = "Mostrar tarjeta de ruta",
                     tint = IndigoMaya,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = "Mostrar ruta",
+                    text = "Ruta",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = ObsidianInk,
@@ -391,14 +398,15 @@ private fun CollapsedRouteToggleBar(
         }
 
         Surface(
-            onClick = onNavigateToProfile,
             color = SurfaceCard,
             shape = CircleShape,
             border = BorderStroke(1.dp, LightThreadOutline),
             shadowElevation = 6.dp,
-            modifier = Modifier.size(44.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            IconButton(
+                onClick = onNavigateToProfile,
+                modifier = Modifier.size(44.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Person,
                     contentDescription = "Ir a Mi Cuenta",
@@ -427,6 +435,16 @@ private fun FloatingPassengerSearchCard(
 ) {
     var walkMenuExpanded by remember { mutableStateOf(false) }
     var seatsMenuExpanded by remember { mutableStateOf(false) }
+    val originDisplayLabel = if (uiState.isResolvingOrigin) {
+        "Buscando dirección..."
+    } else {
+        uiState.originLabel
+    }
+    val destinationDisplayLabel = if (uiState.isResolvingDestination) {
+        "Buscando dirección..."
+    } else {
+        uiState.destinationLabel
+    }
 
     Surface(
         color = SurfaceCard,
@@ -504,17 +522,6 @@ private fun FloatingPassengerSearchCard(
                 }
             }
 
-            val originDisplayLabel = if (uiState.isResolvingOrigin) {
-                "Buscando dirección..."
-            } else {
-                uiState.originLabel
-            }
-            val destinationDisplayLabel = if (uiState.isResolvingDestination) {
-                "Buscando dirección..."
-            } else {
-                uiState.destinationLabel
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -559,6 +566,12 @@ private fun FloatingPassengerSearchCard(
                         selected = uiState.activePointTarget == MapPointTarget.DESTINATION,
                         onClick = { onSelectPointTarget(MapPointTarget.DESTINATION) },
                         modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Text(
+                        text = "Arrastra un pin en el mapa o tócalo y pulsa a donde moverlo.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MountainSlate,
                     )
 
                     PlacePresetsRow(
@@ -963,6 +976,10 @@ private fun PassengerMapSuccessPreview() {
             ),
             onSelectPointTarget = {},
             onMapTap = {},
+            onOriginDragged = {},
+            onDestinationDragged = {},
+            onOriginMarkerTap = {},
+            onDestinationMarkerTap = {},
             onSelectPreset = {},
             onSwapPoints = {},
             onArrivalTimeSelected = { _, _ -> },

@@ -1,19 +1,29 @@
 package com.emma.proyects.komonbe.features.bookings.presentation.viewmodels
 
-import com.emma.proyects.komonbe.core.firebase.FirebasePushManager
-import com.emma.proyects.komonbe.core.firebase.InAppPushNotification
-import com.emma.proyects.komonbe.core.firebase.LiveDriverLocation
-import com.emma.proyects.komonbe.core.firebase.LiveGpsRepository
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.HapticRepository
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
+import com.emma.proyects.komonbe.core.hardware.qrscanner.data.QrScannerMapper
+import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.QrScannerRepository
+import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.usecases.ScanCodiQrUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
+import com.emma.proyects.komonbe.features.bookings.domain.entities.PaymentConfirmation
 import com.emma.proyects.komonbe.features.bookings.domain.repositories.BookingsRepository
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.CancelBookingUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.GetPassengerBookingsUseCase
+import com.emma.proyects.komonbe.features.bookings.domain.usecases.ObserveBookingsOfflineModeUseCase
+import com.emma.proyects.komonbe.features.bookings.domain.usecases.PayByCodiQrUseCase
+import com.emma.proyects.komonbe.features.notifications.domain.entities.PushAlert
+import com.emma.proyects.komonbe.features.notifications.domain.repositories.PushRepository
+import com.emma.proyects.komonbe.features.notifications.domain.usecases.ObservePushAlertsUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
+import com.emma.proyects.komonbe.features.routes.domain.entities.LiveRouteLocation
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
 import com.emma.proyects.komonbe.features.routes.domain.entities.TripRoute
+import com.emma.proyects.komonbe.features.routes.domain.repositories.RealtimeGpsRepository
 import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
 import com.emma.proyects.komonbe.features.routes.domain.usecases.GetRouteDetailsUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.LiveDriverGpsUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -40,10 +50,13 @@ class PassengerTripsViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var bookingsRepository: BookingsRepository
     private lateinit var routesRepository: RoutesRepository
-    private lateinit var liveGpsRepository: LiveGpsRepository
-    private lateinit var firebasePushManager: FirebasePushManager
-    private lateinit var pushFlow: MutableSharedFlow<InAppPushNotification>
-    private lateinit var gpsFlow: MutableStateFlow<LiveDriverLocation?>
+    private lateinit var realtimeGpsRepository: RealtimeGpsRepository
+    private lateinit var pushRepository: PushRepository
+    private lateinit var qrScannerRepository: QrScannerRepository
+    private lateinit var hapticRepository: HapticRepository
+    private lateinit var pushFlow: MutableSharedFlow<PushAlert>
+    private lateinit var offlineFlow: MutableStateFlow<Boolean>
+    private lateinit var gpsFlow: MutableStateFlow<LiveRouteLocation?>
 
     private val sampleBooking = Booking(
         bookingId = 45,
@@ -88,13 +101,24 @@ class PassengerTripsViewModelTest {
         Dispatchers.setMain(dispatcher)
         bookingsRepository = mockk()
         routesRepository = mockk()
-        liveGpsRepository = mockk()
+        realtimeGpsRepository = mockk()
         pushFlow = MutableSharedFlow(extraBufferCapacity = 4)
+        offlineFlow = MutableStateFlow(false)
         gpsFlow = MutableStateFlow(null)
-        firebasePushManager = mockk {
-            every { inAppNotifications } returns pushFlow
+        pushRepository = mockk {
+            every { observeInAppAlerts() } returns pushFlow
         }
-        every { liveGpsRepository.observeRouteLocation(12) } returns gpsFlow
+        qrScannerRepository = mockk {
+            every { hasCameraHardware() } returns true
+            every { hasCameraPermission() } returns true
+            every { parseCodiPayload(any()) } answers { QrScannerMapper.parseCodiPayload(firstArg()) }
+        }
+        hapticRepository = mockk {
+            every { isHapticAvailable() } returns false
+            coEvery { playFeedback(any()) } returns Result.success(Unit)
+        }
+        every { bookingsRepository.observeOfflineCacheFlag() } returns offlineFlow
+        every { realtimeGpsRepository.observeRouteLocation(12) } returns gpsFlow
         coEvery { routesRepository.getRouteDetails(12) } returns Result.success(sampleRoute)
         coEvery { bookingsRepository.getMyBookings() } returns Result.success(listOf(sampleBooking))
     }
@@ -108,8 +132,12 @@ class PassengerTripsViewModelTest {
         getPassengerBookingsUseCase = GetPassengerBookingsUseCase(bookingsRepository),
         cancelBookingUseCase = CancelBookingUseCase(bookingsRepository),
         getRouteDetailsUseCase = GetRouteDetailsUseCase(routesRepository),
-        liveGpsRepository = liveGpsRepository,
-        firebasePushManager = firebasePushManager,
+        liveDriverGpsUseCase = LiveDriverGpsUseCase(realtimeGpsRepository),
+        observePushAlertsUseCase = ObservePushAlertsUseCase(pushRepository),
+        observeBookingsOfflineModeUseCase = ObserveBookingsOfflineModeUseCase(bookingsRepository),
+        scanCodiQrUseCase = ScanCodiQrUseCase(qrScannerRepository),
+        payByCodiQrUseCase = PayByCodiQrUseCase(bookingsRepository),
+        triggerHapticFeedbackUseCase = TriggerHapticFeedbackUseCase(hapticRepository),
     )
 
     @Test
@@ -120,7 +148,7 @@ class PassengerTripsViewModelTest {
         assertEquals(45, vm.uiState.value.activeBooking?.bookingId)
         assertNotNull(vm.uiState.value.activeRoute)
 
-        gpsFlow.value = LiveDriverLocation(
+        gpsFlow.value = LiveRouteLocation(
             routeId = 12,
             driverId = 1,
             lat = 16.7100,
@@ -133,6 +161,37 @@ class PassengerTripsViewModelTest {
 
         assertEquals(16.7100, vm.uiState.value.liveDriverLocation!!.lat, 1e-5)
         assertEquals(38.0, vm.uiState.value.liveDriverLocation!!.speedKmh, 1e-2)
+    }
+
+    @Test
+    fun `submitQrPayment validates sandbox QR URL and refreshes bookings on success`() = runTest(dispatcher) {
+        val paidBooking = sampleBooking.copy(status = BookingStatus.PAID, codiReference = "KMB-94821")
+        coEvery { bookingsRepository.payByCodiQr(any()) } returns Result.success(
+            PaymentConfirmation(
+                bookingId = 45,
+                routeId = 12,
+                status = BookingStatus.PAID,
+                paidAt = "2026-12-06T12:00:00Z",
+                passengerName = "Ana López",
+                amountPaid = 18.59,
+                driverNotified = true,
+                passengerNotified = true,
+            ),
+        )
+        coEvery { bookingsRepository.getMyBookings() } returnsMany listOf(
+            Result.success(listOf(sampleBooking)),
+            Result.success(listOf(paidBooking)),
+        )
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.openQrScanner()
+        vm.submitQrPayment("https://komonbe.52.207.159.193.sslip.io/sandbox/codi/pay?ref=KMB-94821&sig=abc")
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { bookingsRepository.payByCodiQr(match { it.contains("KMB-94821") }) }
+        assertEquals(BookingStatus.PAID, vm.uiState.value.activeBooking?.status)
     }
 
     @Test

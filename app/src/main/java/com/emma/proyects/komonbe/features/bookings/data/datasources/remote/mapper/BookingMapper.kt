@@ -1,11 +1,13 @@
 package com.emma.proyects.komonbe.features.bookings.data.datasources.remote.mapper
 
+import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.BookingConfirmationDto
 import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.BookingDto
 import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.CodiOrderResponseDto
 import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.PaymentStatusResponseDto
 import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
 import com.emma.proyects.komonbe.features.bookings.domain.entities.CodiOrder
+import com.emma.proyects.komonbe.features.bookings.domain.entities.PaymentConfirmation
 import com.emma.proyects.komonbe.features.bookings.domain.entities.PaymentStatusResult
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 
@@ -46,4 +48,15 @@ fun PaymentStatusResponseDto.toDomain(): PaymentStatusResult = PaymentStatusResu
     codiReference = codiReference,
     status = BookingStatus.fromApi(status),
     paidAt = paidAt,
+)
+
+fun BookingConfirmationDto.toDomain(): PaymentConfirmation = PaymentConfirmation(
+    bookingId = bookingId,
+    routeId = routeId,
+    status = BookingStatus.fromApi(status),
+    paidAt = paidAt,
+    passengerName = passengerName,
+    amountPaid = amountPaid,
+    driverNotified = driverNotified,
+    passengerNotified = passengerNotified,
 )

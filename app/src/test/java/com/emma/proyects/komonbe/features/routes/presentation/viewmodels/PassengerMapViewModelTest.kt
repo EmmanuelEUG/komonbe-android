@@ -1,21 +1,31 @@
 package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 
-import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
+import com.emma.proyects.komonbe.core.hardware.gps.domain.GpsRepository
+import com.emma.proyects.komonbe.core.hardware.gps.domain.model.GpsLocationModel
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ReverseGeocodeLocationUseCase
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.HapticRepository
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.core.network.ApiException
 import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
 import com.emma.proyects.komonbe.features.bookings.domain.repositories.BookingsRepository
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.ReserveSeatUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
+import com.emma.proyects.komonbe.features.routes.domain.entities.PlacePreset
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteMatch
 import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
 import com.emma.proyects.komonbe.features.routes.domain.usecases.SearchRoutesUseCase
 import com.emma.proyects.komonbe.features.routes.presentation.screens.MapPointTarget
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -35,7 +45,8 @@ class PassengerMapViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var routesRepository: RoutesRepository
     private lateinit var bookingsRepository: BookingsRepository
-    private lateinit var deviceLocationHelper: DeviceLocationHelper
+    private lateinit var gpsRepository: GpsRepository
+    private lateinit var hapticRepository: HapticRepository
     private lateinit var viewModel: PassengerMapViewModel
 
     private val sampleMatch = RouteMatch(
@@ -65,13 +76,23 @@ class PassengerMapViewModelTest {
         Dispatchers.setMain(dispatcher)
         routesRepository = mockk()
         bookingsRepository = mockk()
-        deviceLocationHelper = mockk {
-            io.mockk.every { getLastKnownSample() } returns null
+        gpsRepository = mockk {
+            every { getLastKnownLocation() } returns null
+            every { hasLocationPermission() } returns false
+            every { observeLocationStream(any(), any()) } returns emptyFlow()
+            coEvery { reverseGeocode(any()) } returns null
+        }
+        hapticRepository = mockk {
+            every { isHapticAvailable() } returns false
+            coEvery { playFeedback(any()) } returns Result.success(Unit)
         }
         viewModel = PassengerMapViewModel(
             searchRoutesUseCase = SearchRoutesUseCase(routesRepository),
             reserveSeatUseCase = ReserveSeatUseCase(bookingsRepository),
-            deviceLocationHelper = deviceLocationHelper,
+            getLastKnownGpsUseCase = GetLastKnownGpsUseCase(gpsRepository),
+            observeGpsLocationUseCase = ObserveGpsLocationUseCase(gpsRepository),
+            reverseGeocodeLocationUseCase = ReverseGeocodeLocationUseCase(gpsRepository),
+            triggerHapticFeedbackUseCase = TriggerHapticFeedbackUseCase(hapticRepository),
         )
     }
 
@@ -198,5 +219,68 @@ class PassengerMapViewModelTest {
         assertNull(viewModel.uiState.value.detailMatch)
         assertEquals(99, viewModel.uiState.value.createdBooking?.bookingId)
         assertTrue(viewModel.uiState.value.infoNotice.orEmpty().contains("#99"))
+    }
+
+    @Test
+    fun `initializeOriginWithGps updates origin when live GPS arrives`() = runTest(dispatcher) {
+        val gpsPoint = LatLngPoint(16.7625, -93.1245)
+        every { gpsRepository.hasLocationPermission() } returns true
+        every { gpsRepository.getLastKnownLocation() } returns null
+        every { gpsRepository.observeLocationStream(any(), any()) } returns flowOf(
+            GpsLocationModel(point = gpsPoint, speedKmh = 0.0, headingDeg = 0.0),
+        )
+
+        viewModel.initializeOriginWithGps()
+        advanceUntilIdle()
+
+        assertEquals(gpsPoint, viewModel.uiState.value.originPoint)
+        assertEquals("Mi ubicación actual", viewModel.uiState.value.originLabel)
+        assertTrue(viewModel.uiState.value.hasInitializedGps)
+    }
+
+    @Test
+    fun `onOriginDragged and onOriginMarkerClicked update origin point and active target`() {
+        val draggedPoint = LatLngPoint(16.7488, -93.1333)
+        viewModel.onOriginMarkerClicked()
+        assertEquals(MapPointTarget.ORIGIN, viewModel.uiState.value.activePointTarget)
+
+        viewModel.onOriginDragged(draggedPoint)
+        assertEquals(draggedPoint, viewModel.uiState.value.originPoint)
+        assertTrue(viewModel.uiState.value.originLabel.contains("16.7488"))
+        assertTrue(viewModel.uiState.value.hasUserMovedOrigin)
+    }
+
+    @Test
+    fun `onMapTapped resolves human-readable street label via ReverseGeocodeLocationUseCase`() = runTest(dispatcher) {
+        val pickedOrigin = LatLngPoint(16.7511, -93.1122)
+        coEvery { gpsRepository.reverseGeocode(pickedOrigin) } returns "Blvd. Belisario Domínguez, Terán"
+
+        viewModel.onMapTapped(pickedOrigin)
+        assertTrue(viewModel.uiState.value.isResolvingOrigin)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isResolvingOrigin)
+        assertEquals("Blvd. Belisario Domínguez, Terán", viewModel.uiState.value.originLabel)
+    }
+
+    @Test
+    fun `selectPreset clears resolving flag and keeps preset label`() = runTest(dispatcher) {
+        val pickedOrigin = LatLngPoint(16.7511, -93.1122)
+        coEvery { gpsRepository.reverseGeocode(pickedOrigin) } coAnswers {
+            kotlinx.coroutines.delay(5_000)
+            "Calle tardía"
+        }
+
+        viewModel.onMapTapped(pickedOrigin)
+        assertTrue(viewModel.uiState.value.isResolvingOrigin)
+
+        viewModel.selectPointTarget(MapPointTarget.ORIGIN)
+        val preset = PlacePreset("Plaza Cristal", LatLngPoint(16.7544, -93.1490))
+        viewModel.selectPreset(preset)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isResolvingOrigin)
+        assertEquals("Plaza Cristal", viewModel.uiState.value.originLabel)
+        assertEquals(preset.point, viewModel.uiState.value.originPoint)
     }
 }

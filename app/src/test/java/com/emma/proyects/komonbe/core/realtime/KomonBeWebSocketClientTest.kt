@@ -1,7 +1,6 @@
 package com.emma.proyects.komonbe.core.realtime
 
 import com.emma.proyects.komonbe.core.network.TokenProvider
-import com.google.gson.GsonBuilder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -10,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
@@ -27,7 +27,7 @@ class KomonBeWebSocketClientTest {
     private lateinit var mockWebSocket: WebSocket
     private lateinit var tokenProvider: TokenProvider
     private lateinit var client: KomonBeWebSocketClient
-    private val gson = GsonBuilder().create()
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Before
     fun setup() {
@@ -36,7 +36,7 @@ class KomonBeWebSocketClientTest {
         tokenProvider = mockk()
         client = KomonBeWebSocketClient(
             okHttpClient = okHttpClient,
-            gson = gson,
+            json = json,
             tokenProvider = tokenProvider,
             baseUrl = "https://komonbe.example.com/",
         )

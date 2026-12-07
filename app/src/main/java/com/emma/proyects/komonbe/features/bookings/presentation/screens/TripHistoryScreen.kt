@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Refresh
@@ -40,9 +41,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,16 +59,13 @@ import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPa
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternStyle
 import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
-import com.emma.proyects.komonbe.features.bookings.presentation.viewmodels.DriverTripsViewModel
-import com.emma.proyects.komonbe.features.bookings.presentation.viewmodels.PassengerTripsViewModel
+import com.emma.proyects.komonbe.features.bookings.presentation.viewmodels.TripHistoryViewModel
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverPassengerBooking
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverRouteWithBookings
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
 import com.emma.proyects.komonbe.features.routes.domain.entities.TripRoute
 import com.emma.proyects.komonbe.features.routes.domain.utils.RouteFormatters
-import com.emma.proyects.komonbe.features.routes.presentation.viewmodels.ExploreViewModel
-import com.emma.proyects.komonbe.ui.theme.AlertRed
 import com.emma.proyects.komonbe.ui.theme.AlertRedContainer
 import com.emma.proyects.komonbe.ui.theme.HighlandMist
 import com.emma.proyects.komonbe.ui.theme.IndigoMaya
@@ -87,91 +82,47 @@ import com.emma.proyects.komonbe.ui.theme.QuetzalTurquoise
 import com.emma.proyects.komonbe.ui.theme.SurfaceCard
 import com.emma.proyects.komonbe.ui.theme.TextileLilac
 
-private val FINISHED_OR_CANCELLED_STATUSES = setOf("FINALIZADA", "COMPLETED", "CANCELLED")
-
-enum class TripHistoryFilter(val label: String) {
-    ALL("Todos"),
-    ACTIVE("Activos"),
-    FINISHED("Finalizados"),
-}
-
 @Composable
 fun TripHistoryScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    exploreViewModel: ExploreViewModel = hiltViewModel(),
+    viewModel: TripHistoryViewModel = hiltViewModel(),
 ) {
-    val role by exploreViewModel.userRole.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    when (role) {
-        UserRole.DRIVER -> {
-            val driverViewModel: DriverTripsViewModel = hiltViewModel()
-            val driverState by driverViewModel.uiState.collectAsStateWithLifecycle()
-            TripHistoryContent(
-                role = UserRole.DRIVER,
-                driverRoutes = driverState.routes,
-                passengerBookings = emptyList(),
-                isLoading = driverState.isLoading,
-                error = driverState.error,
-                onRefresh = driverViewModel::refreshRoutes,
-                onNavigateBack = onNavigateBack,
-                modifier = modifier,
-            )
-        }
-        UserRole.PASSENGER -> {
-            val passengerViewModel: PassengerTripsViewModel = hiltViewModel()
-            val passengerState by passengerViewModel.uiState.collectAsStateWithLifecycle()
-            TripHistoryContent(
-                role = UserRole.PASSENGER,
-                driverRoutes = emptyList(),
-                passengerBookings = passengerState.bookings,
-                isLoading = passengerState.isLoading,
-                error = passengerState.error,
-                onRefresh = passengerViewModel::refreshBookings,
-                onNavigateBack = onNavigateBack,
-                modifier = modifier,
-            )
-        }
-        null -> Box(
+    if (uiState.role == null) {
+        Box(
             modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             CircularProgressIndicator(color = IndigoMaya)
         }
+        return
     }
+
+    TripHistoryContent(
+        uiState = uiState,
+        onSelectFilter = viewModel::selectFilter,
+        onRefresh = viewModel::refresh,
+        onNavigateBack = onNavigateBack,
+        modifier = modifier,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripHistoryContent(
-    role: UserRole,
-    driverRoutes: List<DriverRouteWithBookings>,
-    passengerBookings: List<Booking>,
-    isLoading: Boolean,
-    error: String?,
+    uiState: TripHistoryUIState,
+    onSelectFilter: (TripHistoryFilter) -> Unit,
     onRefresh: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var selectedFilter by rememberSaveable { mutableStateOf(TripHistoryFilter.ALL) }
-
-    val filteredDriverRoutes = when (selectedFilter) {
-        TripHistoryFilter.ALL -> driverRoutes
-        TripHistoryFilter.ACTIVE -> driverRoutes.filter { !isFinishedOrCancelledRoute(it.route) }
-        TripHistoryFilter.FINISHED -> driverRoutes.filter { isFinishedOrCancelledRoute(it.route) }
-    }
-
-    val filteredPassengerBookings = when (selectedFilter) {
-        TripHistoryFilter.ALL -> passengerBookings
-        TripHistoryFilter.ACTIVE -> passengerBookings.filter { !isFinishedOrCancelledBooking(it) }
-        TripHistoryFilter.FINISHED -> passengerBookings.filter { isFinishedOrCancelledBooking(it) }
-    }
-
-    val totalCount = if (role == UserRole.DRIVER) driverRoutes.size else passengerBookings.size
+    val role = uiState.role ?: return
     val subtitleText = if (role == UserRole.DRIVER) {
-        "Conductor • $totalCount viajes registrados"
+        "Conductor • ${uiState.totalCount} viajes registrados"
     } else {
-        "Pasajero • $totalCount reservas registradas"
+        "Pasajero • ${uiState.totalCount} reservas registradas"
     }
 
     Scaffold(
@@ -205,7 +156,7 @@ fun TripHistoryContent(
                 actions = {
                     IconButton(
                         onClick = onRefresh,
-                        enabled = !isLoading,
+                        enabled = !uiState.isLoading,
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
@@ -237,10 +188,10 @@ fun TripHistoryContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(TripHistoryFilter.entries) { filter ->
-                        val selected = selectedFilter == filter
+                        val selected = uiState.selectedFilter == filter
                         FilterChip(
                             selected = selected,
-                            onClick = { selectedFilter = filter },
+                            onClick = { onSelectFilter(filter) },
                             label = {
                                 Text(
                                     text = filter.label,
@@ -257,13 +208,7 @@ fun TripHistoryContent(
                     }
                 }
 
-                val isListEmpty = if (role == UserRole.DRIVER) {
-                    filteredDriverRoutes.isEmpty()
-                } else {
-                    filteredPassengerBookings.isEmpty()
-                }
-
-                if (isLoading && totalCount == 0) {
+                if (uiState.isLoading && uiState.totalCount == 0) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -290,29 +235,63 @@ fun TripHistoryContent(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        error?.let { err ->
+                        if (uiState.isOfflineMode && role == UserRole.PASSENGER) {
+                            item {
+                                OfflineHistoryBanner()
+                            }
+                        }
+
+                        uiState.error?.let { err ->
                             item { InlineErrorBanner(message = err) }
                         }
 
-                        if (isListEmpty) {
+                        if (uiState.isFilteredListEmpty) {
                             item {
                                 TripHistoryEmptyCard(
-                                    filter = selectedFilter,
+                                    filter = uiState.selectedFilter,
                                     onRefresh = onRefresh,
                                 )
                             }
                         } else if (role == UserRole.DRIVER) {
-                            items(filteredDriverRoutes, key = { it.route.id }) { entry ->
+                            items(uiState.filteredDriverRoutes, key = { it.route.id }) { entry ->
                                 DriverHistoryCard(entry = entry)
                             }
                         } else {
-                            items(filteredPassengerBookings, key = { it.bookingId }) { booking ->
+                            items(uiState.filteredPassengerBookings, key = { it.bookingId }) { booking ->
                                 PassengerHistoryCard(booking = booking)
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OfflineHistoryBanner() {
+    Surface(
+        color = TextileLilac,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, IndigoMayaLight),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CloudOff,
+                contentDescription = null,
+                tint = OnTextileLilacContainer,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "Modo sin conexión: mostrando reservas guardadas localmente.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnTextileLilacContainer,
+            )
         }
     }
 }
@@ -646,41 +625,17 @@ private fun TripHistoryEmptyCard(
     }
 }
 
-private fun isFinishedOrCancelledRoute(route: TripRoute): Boolean {
-    val name = route.status.name.uppercase()
-    val label = route.status.label.uppercase()
-    return name in FINISHED_OR_CANCELLED_STATUSES || label in FINISHED_OR_CANCELLED_STATUSES
+private fun routeStatusBadgeColors(status: RouteStatus): Pair<Color, Color> = when (status) {
+    RouteStatus.IN_PROGRESS -> QuetzalTurquoise to Color.White
+    RouteStatus.CANCELLED -> AlertRedContainer to OnAlertRedContainer
+    RouteStatus.COMPLETED -> JadeLight to OnJadeContainer
+    RouteStatus.ACTIVE, RouteStatus.FULL -> TextileLilac to OnTextileLilacContainer
 }
 
-private fun isFinishedOrCancelledBooking(booking: Booking): Boolean {
-    val name = booking.status.name.uppercase()
-    val label = booking.status.label.uppercase()
-    return name in FINISHED_OR_CANCELLED_STATUSES || label in FINISHED_OR_CANCELLED_STATUSES
-}
-
-private fun routeStatusBadgeColors(status: RouteStatus): Pair<Color, Color> {
-    val name = status.name.uppercase()
-    val label = status.label.uppercase()
-    return when {
-        status == RouteStatus.IN_PROGRESS -> QuetzalTurquoise to Color.White
-        name == "CANCELLED" || label == "CANCELLED" -> AlertRedContainer to OnAlertRedContainer
-        status == RouteStatus.COMPLETED || name == "FINALIZADA" || label == "FINALIZADA" ->
-            JadeLight to OnJadeContainer
-        else -> TextileLilac to OnTextileLilacContainer
-    }
-}
-
-private fun bookingStatusBadgeColors(status: BookingStatus): Pair<Color, Color> {
-    val name = status.name.uppercase()
-    val label = status.label.uppercase()
-    return when {
-        status == BookingStatus.PAID -> JadeLight to OnJadeContainer
-        status == BookingStatus.CANCELLED || status == BookingStatus.FAILED ->
-            AlertRedContainer to AlertRed
-        name == "COMPLETED" || name == "FINALIZADA" || label == "FINALIZADA" ->
-            IndigoMayaLight to IndigoMaya
-        else -> TextileLilac to OnTextileLilacContainer
-    }
+private fun bookingStatusBadgeColors(status: BookingStatus): Pair<Color, Color> = when (status) {
+    BookingStatus.PAID -> JadeLight to OnJadeContainer
+    BookingStatus.CANCELLED, BookingStatus.FAILED -> AlertRedContainer to OnAlertRedContainer
+    BookingStatus.RESERVED, BookingStatus.PENDING_PAYMENT -> TextileLilac to OnTextileLilacContainer
 }
 
 @Preview(showBackground = true, widthDp = 360, heightDp = 800)
@@ -688,84 +643,49 @@ private fun bookingStatusBadgeColors(status: BookingStatus): Pair<Color, Color> 
 private fun TripHistoryDriverPreview() {
     KomonBeTheme {
         TripHistoryContent(
-            role = UserRole.DRIVER,
-            driverRoutes = listOf(
-                DriverRouteWithBookings(
-                    route = TripRoute(
-                        id = 14,
-                        driverId = 1,
-                        driverName = "Emmanuel Urbina",
-                        vehicleLabel = "Nissan Versa • ABC-123-D",
-                        originName = "Parque Central",
-                        destinationName = "UPChiapas Suchiapa",
-                        encodedPolyline = "",
-                        routePath = emptyList(),
-                        distanceKm = 18.4,
-                        durationSeconds = 1620,
-                        departureTime = "2026-12-06T07:30:00Z",
-                        estimatedArrivalTime = "2026-12-06T07:57:00Z",
-                        totalSeatsOffered = 4,
-                        availableSeats = 2,
-                        fullRouteDriverContribution = 25.00,
-                        fullRouteServiceFee = 2.50,
-                        fullRouteSeatPrice = 27.50,
-                        status = RouteStatus.ACTIVE,
-                    ),
-                    passengers = listOf(
-                        DriverPassengerBooking(
-                            bookingId = 51,
-                            passengerName = "Ana López",
-                            pickupLabel = "Parque Central",
-                            dropoffLabel = "Plaza Cristal",
-                            pickupPoint = LatLngPoint(16.7530, -93.1157),
-                            dropoffPoint = LatLngPoint(16.7544, -93.1490),
-                            subDistanceKm = 10.2,
-                            driverContribution = 15.00,
-                            totalAmount = 16.50,
-                            status = "RESERVED",
+            uiState = TripHistoryUIState(
+                role = UserRole.DRIVER,
+                isLoading = false,
+                driverRoutes = listOf(
+                    DriverRouteWithBookings(
+                        route = TripRoute(
+                            id = 14,
+                            driverId = 1,
+                            driverName = "Emmanuel Urbina",
+                            vehicleLabel = "Nissan Versa • ABC-123-D",
+                            originName = "Parque Central",
+                            destinationName = "UPChiapas Suchiapa",
+                            encodedPolyline = "",
+                            routePath = emptyList(),
+                            distanceKm = 21.4,
+                            durationSeconds = 1800,
+                            departureTime = "2026-12-07T07:00:00Z",
+                            estimatedArrivalTime = "2026-12-07T07:30:00Z",
+                            totalSeatsOffered = 4,
+                            availableSeats = 2,
+                            fullRouteDriverContribution = 30.0,
+                            fullRouteServiceFee = 3.0,
+                            fullRouteSeatPrice = 33.0,
+                            status = RouteStatus.COMPLETED,
                         ),
-                    ),
-                ),
-                DriverRouteWithBookings(
-                    route = TripRoute(
-                        id = 10,
-                        driverId = 1,
-                        driverName = "Emmanuel Urbina",
-                        vehicleLabel = "Nissan Versa • ABC-123-D",
-                        originName = "Terminal Sur",
-                        destinationName = "Centro Tuxtla",
-                        encodedPolyline = "",
-                        routePath = emptyList(),
-                        distanceKm = 15.0,
-                        durationSeconds = 1400,
-                        departureTime = "2026-12-03T13:00:00Z",
-                        estimatedArrivalTime = "2026-12-03T13:24:00Z",
-                        totalSeatsOffered = 4,
-                        availableSeats = 0,
-                        fullRouteDriverContribution = 22.00,
-                        fullRouteServiceFee = 2.20,
-                        fullRouteSeatPrice = 24.20,
-                        status = RouteStatus.COMPLETED,
-                    ),
-                    passengers = listOf(
-                        DriverPassengerBooking(
-                            bookingId = 39,
-                            passengerName = "Carlos Gómez",
-                            pickupLabel = "Terminal Sur",
-                            dropoffLabel = "Parque Marimba",
-                            pickupPoint = LatLngPoint(16.6214, -93.0992),
-                            dropoffPoint = LatLngPoint(16.7530, -93.1157),
-                            subDistanceKm = 15.0,
-                            driverContribution = 22.00,
-                            totalAmount = 24.20,
-                            status = "PAID",
+                        passengers = listOf(
+                            DriverPassengerBooking(
+                                bookingId = 90,
+                                passengerName = "Ana López",
+                                pickupLabel = "Terán",
+                                dropoffLabel = "UPChiapas",
+                                pickupPoint = LatLngPoint(16.75, -93.14),
+                                dropoffPoint = LatLngPoint(16.61, -93.09),
+                                subDistanceKm = 18.0,
+                                driverContribution = 24.30,
+                                totalAmount = 26.73,
+                                status = "PAID",
+                            ),
                         ),
                     ),
                 ),
             ),
-            passengerBookings = emptyList(),
-            isLoading = false,
-            error = null,
+            onSelectFilter = {},
             onRefresh = {},
             onNavigateBack = {},
         )
@@ -777,60 +697,29 @@ private fun TripHistoryDriverPreview() {
 private fun TripHistoryPassengerPreview() {
     KomonBeTheme {
         TripHistoryContent(
-            role = UserRole.PASSENGER,
-            driverRoutes = emptyList(),
-            passengerBookings = listOf(
-                Booking(
-                    bookingId = 48,
-                    routeId = 14,
-                    subDistanceKm = 12.5,
-                    amount = 18.59,
-                    driverContribution = 16.90,
-                    serviceFee = 1.69,
-                    status = BookingStatus.RESERVED,
-                    driverName = "Emmanuel Urbina",
-                    vehicleLabel = "Nissan Versa Gris • ABC-123-D",
-                    estimatedPickupTime = "2026-12-06T07:30:00Z",
-                    estimatedDropoffTime = "2026-12-06T07:55:00Z",
-                    pickupPoint = LatLngPoint(16.7530, -93.1157),
-                    dropoffPoint = LatLngPoint(16.7544, -93.1490),
-                    codiReference = null,
-                ),
-                Booking(
-                    bookingId = 34,
-                    routeId = 10,
-                    subDistanceKm = 15.0,
-                    amount = 24.20,
-                    driverContribution = 22.00,
-                    serviceFee = 2.20,
-                    status = BookingStatus.PAID,
-                    driverName = "María Fernanda Ruiz",
-                    vehicleLabel = "Chevrolet Aveo • XYZ-789-A",
-                    estimatedPickupTime = "2026-12-03T13:00:00Z",
-                    estimatedDropoffTime = "2026-12-03T13:24:00Z",
-                    pickupPoint = LatLngPoint(16.6214, -93.0992),
-                    dropoffPoint = LatLngPoint(16.7530, -93.1157),
-                    codiReference = "KMB-94821",
-                ),
-                Booking(
-                    bookingId = 29,
-                    routeId = 8,
-                    subDistanceKm = 8.0,
-                    amount = 13.20,
-                    driverContribution = 12.00,
-                    serviceFee = 1.20,
-                    status = BookingStatus.CANCELLED,
-                    driverName = "Luis Morales",
-                    vehicleLabel = "Volkswagen Vento • DEF-456-C",
-                    estimatedPickupTime = "2026-12-01T09:00:00Z",
-                    estimatedDropoffTime = "2026-12-01T09:18:00Z",
-                    pickupPoint = null,
-                    dropoffPoint = null,
-                    codiReference = null,
+            uiState = TripHistoryUIState(
+                role = UserRole.PASSENGER,
+                isLoading = false,
+                passengerBookings = listOf(
+                    Booking(
+                        bookingId = 204,
+                        routeId = 14,
+                        subDistanceKm = 14.2,
+                        amount = 21.10,
+                        driverContribution = 19.18,
+                        serviceFee = 1.92,
+                        status = BookingStatus.PAID,
+                        driverName = "Carlos Pérez",
+                        vehicleLabel = "Chevrolet Aveo • XYZ-987-A",
+                        estimatedPickupTime = "2026-12-07T07:10:00Z",
+                        estimatedDropoffTime = "2026-12-07T07:32:00Z",
+                        pickupPoint = LatLngPoint(16.75, -93.14),
+                        dropoffPoint = LatLngPoint(16.61, -93.09),
+                        codiReference = "CODI-2026-00942",
+                    ),
                 ),
             ),
-            isLoading = false,
-            error = null,
+            onSelectFilter = {},
             onRefresh = {},
             onNavigateBack = {},
         )

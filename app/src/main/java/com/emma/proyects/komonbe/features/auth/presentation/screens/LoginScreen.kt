@@ -65,6 +65,7 @@ import com.emma.proyects.komonbe.ui.theme.SurfaceCard
 fun LoginScreen(
     onNavigateToRegister: () -> Unit,
     onLoginSuccess: () -> Unit,
+    onNavigateToContact: () -> Unit = {},
     viewModel: LoginViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -82,6 +83,7 @@ fun LoginScreen(
         onTogglePasswordVisibility = viewModel::togglePasswordVisibility,
         onLoginClick = viewModel::onLoginClick,
         onRegisterClick = onNavigateToRegister,
+        onContactClick = onNavigateToContact,
     )
 }
 
@@ -93,6 +95,7 @@ fun LoginContent(
     onTogglePasswordVisibility: () -> Unit,
     onLoginClick: () -> Unit,
     onRegisterClick: () -> Unit,
+    onContactClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
@@ -275,6 +278,17 @@ fun LoginContent(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = IndigoMaya,
+                    )
+                }
+
+                TextButton(
+                    onClick = onContactClick,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                ) {
+                    Text(
+                        text = "¿Necesitas ayuda? Contáctame",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MountainSlate,
                     )
                 }
 

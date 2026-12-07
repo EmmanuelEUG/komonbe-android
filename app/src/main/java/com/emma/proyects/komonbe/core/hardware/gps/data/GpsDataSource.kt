@@ -1,4 +1,4 @@
-package com.emma.proyects.komonbe.core.location
+package com.emma.proyects.komonbe.core.hardware.gps.data
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -14,7 +14,6 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
-import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -29,20 +28,18 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.seconds
 
-data class DeviceGpsSample(
-    val point: LatLngPoint,
-    val speedKmh: Double,
-    val headingDeg: Double,
-)
-
 /**
- * Lightweight Android LocationManager wrapper providing last known GPS fixes and live updates
- * when location permissions are granted, without requiring proprietary Play Services FusedLocation.
+ * Raw Android LocationManager hardware DataSource wrapping continuous GPS callbacks via callbackFlow + awaitClose.
  */
 @Singleton
-class DeviceLocationHelper @Inject constructor(
+class GpsDataSource @Inject constructor(
     @param:ApplicationContext private val context: Context,
+    private val locationManager: LocationManager?,
 ) {
+    fun hasGpsFeature(): Boolean =
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS) ||
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION)
+
     fun hasLocationPermission(): Boolean {
         val fine = ContextCompat.checkSelfPermission(
             context,
@@ -56,64 +53,71 @@ class DeviceLocationHelper @Inject constructor(
     }
 
     @SuppressLint("MissingPermission")
-    fun getLastKnownSample(): DeviceGpsSample? {
+    fun getLastKnownLocation(): Location? {
         if (!hasLocationPermission()) return null
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val manager = locationManager ?: return null
         val providers = listOf(
             LocationManager.GPS_PROVIDER,
             LocationManager.NETWORK_PROVIDER,
             LocationManager.PASSIVE_PROVIDER,
         )
-        val bestLocation = providers.mapNotNull { provider ->
+        return providers.mapNotNull { provider ->
             runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
         }.maxByOrNull { it.time }
-
-        return bestLocation?.toSample()
     }
 
     @SuppressLint("MissingPermission")
-    fun observeGpsSamples(
-        minTimeMs: Long = 3500L,
+    fun getLocationStream(
+        minTimeMs: Long = 3_500L,
         minDistanceMeters: Float = 5f,
-    ): Flow<DeviceGpsSample> = callbackFlow {
+    ): Flow<Location> = callbackFlow {
         if (!hasLocationPermission()) {
-            close()
+            close(SecurityException("Permisos de ubicación no concedidos"))
             return@callbackFlow
         }
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val manager = locationManager
         if (manager == null) {
-            close()
+            close(IllegalStateException("Servicio LocationManager no disponible"))
             return@callbackFlow
         }
 
-        getLastKnownSample()?.let { trySend(it) }
+        getLastKnownLocation()?.let { trySend(it) }
 
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                trySend(location.toSample())
+                trySend(location)
             }
 
             @Deprecated("Deprecated in Android API")
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
         }
 
-        val activeProvider = when {
-            runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
-                LocationManager.GPS_PROVIDER
-            runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
-                LocationManager.NETWORK_PROVIDER
-            else -> null
+        val enabledProviders = buildList {
+            if (runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+                add(LocationManager.GPS_PROVIDER)
+            }
+            if (runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)) {
+                add(LocationManager.NETWORK_PROVIDER)
+            }
+            if (isEmpty() && runCatching { manager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER) }.getOrDefault(false)) {
+                add(LocationManager.PASSIVE_PROVIDER)
+            }
         }
 
-        if (activeProvider != null) {
-            runCatching {
-                manager.requestLocationUpdates(
-                    activeProvider,
-                    minTimeMs,
-                    minDistanceMeters,
-                    listener,
-                    Looper.getMainLooper(),
-                )
+        if (enabledProviders.isNotEmpty()) {
+            try {
+                enabledProviders.forEach { provider ->
+                    manager.requestLocationUpdates(
+                        provider,
+                        minTimeMs,
+                        minDistanceMeters,
+                        listener,
+                        Looper.getMainLooper(),
+                    )
+                }
+            } catch (sec: SecurityException) {
+                close(sec)
+                return@callbackFlow
             }
         }
 
@@ -122,16 +126,17 @@ class DeviceLocationHelper @Inject constructor(
         }
     }
 
+    /**
+     * Resolves a human-readable street/colony reference for [lat]/[lng] using Android [Geocoder],
+     * returning null when geocoding services are unavailable or return no street data.
+     */
     suspend fun reverseGeocode(
         lat: Double,
         lng: Double,
-    ): String = withContext(Dispatchers.IO) {
-        val fallback = formatCoordinates(lat, lng)
-        if (!Geocoder.isPresent()) return@withContext fallback
-
+    ): String? = withContext(Dispatchers.IO) {
+        if (!Geocoder.isPresent()) return@withContext null
         runCatching {
-            @Suppress("DEPRECATION")
-            val geocoder = Geocoder(context, Locale("es", "MX"))
+            val geocoder = Geocoder(context, Locale.forLanguageTag("es-MX"))
             val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 withTimeoutOrNull(5.seconds) {
                     getFromLocationTiramisu(geocoder, lat, lng)
@@ -140,8 +145,8 @@ class DeviceLocationHelper @Inject constructor(
                 @Suppress("DEPRECATION")
                 geocoder.getFromLocation(lat, lng, 1)?.firstOrNull()
             }
-            address?.toReadableReference() ?: fallback
-        }.getOrDefault(fallback)
+            address?.toReadableReference()
+        }.getOrNull()
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -203,22 +208,12 @@ class DeviceLocationHelper @Inject constructor(
             }
         }
 
-        if (parts.isNotEmpty()) {
-            return parts.joinToString(", ")
-        }
-
-        return runCatching { getAddressLine(0) }
-            .getOrNull()
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        return parts.joinToString(", ")
+            .takeIf { it.isNotBlank() }
+            ?: getAddressLine(0)
+                ?.split(',')
+                ?.take(2)
+                ?.joinToString(", ") { it.trim() }
+                ?.takeIf { it.isNotBlank() }
     }
-
-    private fun formatCoordinates(lat: Double, lng: Double): String =
-        String.format(Locale.US, "%.4f, %.4f", lat, lng)
-
-    private fun Location.toSample(): DeviceGpsSample = DeviceGpsSample(
-        point = LatLngPoint(lat = latitude, lng = longitude),
-        speedKmh = speed.coerceAtLeast(0f) * 3.6,
-        headingDeg = if (hasBearing()) bearing.toDouble() else 0.0,
-    )
 }

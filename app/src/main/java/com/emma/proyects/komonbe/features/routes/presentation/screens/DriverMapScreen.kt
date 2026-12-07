@@ -1,8 +1,6 @@
 package com.emma.proyects.komonbe.features.routes.presentation.screens
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddLocationAlt
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.EventSeat
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -70,8 +71,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.emma.proyects.komonbe.core.permissions.rememberLocationPermissionRequester
 import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErrorBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBePrimaryButton
+import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBeSuccessBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternBackground
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternStyle
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
@@ -80,6 +83,7 @@ import com.emma.proyects.komonbe.features.routes.domain.entities.RoutePreview
 import com.emma.proyects.komonbe.features.routes.domain.utils.RouteFormatters
 import com.emma.proyects.komonbe.features.routes.presentation.components.CompactFilterPill
 import com.emma.proyects.komonbe.features.routes.presentation.components.KomonBeMapView
+import com.emma.proyects.komonbe.features.routes.presentation.components.MapPinOverlay
 import com.emma.proyects.komonbe.features.routes.presentation.components.PlacePresetsRow
 import com.emma.proyects.komonbe.features.routes.presentation.components.PointSelectorField
 import com.emma.proyects.komonbe.features.routes.presentation.viewmodels.DriverMapViewModel
@@ -104,13 +108,10 @@ fun DriverMapScreen(
     viewModel: DriverMapViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            viewModel.onCenterMapOnGps()
-        }
+    val requestLocationPermission = rememberLocationPermissionRequester(
+        autoRequestOnEnter = true,
+    ) {
+        viewModel.initializeOriginWithGps()
     }
 
     LaunchedEffect(uiState.publishedRoute?.id) {
@@ -122,16 +123,23 @@ fun DriverMapScreen(
 
     DriverMapContent(
         uiState = uiState,
-        onSelectPointTarget = viewModel::selectPointTarget,
+        onSelectDriverTarget = viewModel::selectDriverTarget,
         onMapTap = viewModel::onMapTapped,
+        onOriginDragged = viewModel::onOriginDragged,
+        onDestinationDragged = viewModel::onDestinationDragged,
+        onWaypointDragged = viewModel::onWaypointDragged,
+        onWaypointPinTapped = viewModel::onWaypointPinTapped,
+        onAddWaypoint = viewModel::addWaypoint,
+        onRemoveWaypoint = viewModel::removeWaypoint,
         onSelectPreset = viewModel::selectPreset,
         onSwapPoints = viewModel::swapOriginAndDestination,
         onCenterGpsClick = {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
             viewModel.onCenterMapOnGps()
+            requestLocationPermission()
         },
         onDepartureTimeSelected = viewModel::onDepartureTimeSelected,
         onSeatsSelected = viewModel::onSeatsSelected,
+        onDismissInfoNotice = viewModel::dismissInfoNotice,
         onPublishClick = viewModel::publishRoute,
         onNavigateToTrips = onNavigateToTrips,
         onNavigateToProfile = onNavigateToProfile,
@@ -143,13 +151,20 @@ fun DriverMapScreen(
 @Composable
 fun DriverMapContent(
     uiState: DriverMapUIState,
-    onSelectPointTarget: (MapPointTarget) -> Unit,
+    onSelectDriverTarget: (DriverPointTarget) -> Unit,
     onMapTap: (LatLngPoint) -> Unit,
+    onOriginDragged: (LatLngPoint) -> Unit,
+    onDestinationDragged: (LatLngPoint) -> Unit,
+    onWaypointDragged: (String, LatLngPoint) -> Unit,
+    onWaypointPinTapped: (String) -> Unit,
+    onAddWaypoint: () -> Unit,
+    onRemoveWaypoint: (Int) -> Unit,
     onSelectPreset: (PlacePreset) -> Unit,
     onSwapPoints: () -> Unit,
     onCenterGpsClick: () -> Unit,
     onDepartureTimeSelected: (Int, Int) -> Unit,
     onSeatsSelected: (Int) -> Unit,
+    onDismissInfoNotice: () -> Unit,
     onPublishClick: () -> Unit,
     onNavigateToTrips: () -> Unit,
     onNavigateToProfile: () -> Unit,
@@ -234,17 +249,28 @@ fun DriverMapContent(
                         }
                     }
 
+                    val originDisplayLabel = if (uiState.isResolvingOrigin) {
+                        "Buscando dirección..."
+                    } else {
+                        uiState.originLabel
+                    }
+                    val destinationDisplayLabel = if (uiState.isResolvingDestination) {
+                        "Buscando dirección..."
+                    } else {
+                        uiState.destinationLabel
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         PointSelectorField(
-                            pointTag = "A",
+                            pointTag = "Or",
                             dotColor = QuetzalTurquoise,
-                            label = "Origen: ${uiState.originLabel}",
-                            selected = uiState.activePointTarget == MapPointTarget.ORIGIN,
-                            onClick = { onSelectPointTarget(MapPointTarget.ORIGIN) },
+                            label = "Origen: $originDisplayLabel",
+                            selected = uiState.activeDriverTarget == DriverPointTarget.Origin,
+                            onClick = { onSelectDriverTarget(DriverPointTarget.Origin) },
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(
@@ -259,14 +285,80 @@ fun DriverMapContent(
                         }
                     }
 
+                    uiState.waypoints.forEachIndexed { index, wp ->
+                        val isSelected = (uiState.activeDriverTarget as? DriverPointTarget.Waypoint)?.index == index
+                        val wpDisplay = if (wp.isResolving) "Buscando dirección..." else wp.label
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PointSelectorField(
+                                pointTag = wp.letter.toString(),
+                                dotColor = IndigoMaya,
+                                label = "Punto ${wp.letter}: $wpDisplay",
+                                selected = isSelected,
+                                onClick = { onSelectDriverTarget(DriverPointTarget.Waypoint(index)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { onRemoveWaypoint(index) },
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Quitar punto ${wp.letter}",
+                                    tint = MountainSlate,
+                                )
+                            }
+                        }
+                    }
+
                     PointSelectorField(
-                        pointTag = "B",
+                        pointTag = "Ds",
                         dotColor = AlertRed,
-                        label = "Destino: ${uiState.destinationLabel}",
-                        selected = uiState.activePointTarget == MapPointTarget.DESTINATION,
-                        onClick = { onSelectPointTarget(MapPointTarget.DESTINATION) },
+                        label = "Destino: $destinationDisplayLabel",
+                        selected = uiState.activeDriverTarget == DriverPointTarget.Destination,
+                        onClick = { onSelectDriverTarget(DriverPointTarget.Destination) },
                         modifier = Modifier.fillMaxWidth(),
                     )
+
+                    if (uiState.canAddWaypoint) {
+                        OutlinedButton(
+                            onClick = onAddWaypoint,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, IndigoMaya.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 42.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddLocationAlt,
+                                contentDescription = null,
+                                tint = IndigoMaya,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Agregar punto extra ${uiState.nextWaypointLetter} (desvío)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = IndigoMaya,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Arrastra cualquier pin en el mapa o tócalo y pulsa a donde moverlo.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MountainSlate,
+                    )
+
+                    AnimatedVisibility(visible = uiState.infoNotice != null) {
+                        KomonBeSuccessBanner(
+                            message = uiState.infoNotice.orEmpty(),
+                            onDismiss = onDismissInfoNotice,
+                        )
+                    }
 
                     PlacePresetsRow(
                         presets = uiState.presets,
@@ -367,12 +459,35 @@ fun DriverMapContent(
         },
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
+            val defaultSegments = buildList {
+                add(uiState.originPoint)
+                uiState.waypoints.forEach { add(it.point) }
+                add(uiState.destinationPoint)
+            }
             KomonBeMapView(
                 origin = uiState.originPoint,
                 destination = uiState.destinationPoint,
                 cameraFocusTrigger = uiState.cameraFocusTrigger,
                 onMapTap = onMapTap,
-                routePath = uiState.preview?.routePath ?: listOf(uiState.originPoint, uiState.destinationPoint),
+                routePath = uiState.preview?.routePath ?: defaultSegments,
+                extraPins = uiState.waypoints.map { wp ->
+                    MapPinOverlay(
+                        point = wp.point,
+                        badge = wp.letter.toString(),
+                        title = "Punto ${wp.letter}: ${wp.label}",
+                        id = wp.letter.toString(),
+                        draggable = true,
+                    )
+                },
+                originBadge = "Or",
+                destinationBadge = "Ds",
+                draggableMarkers = true,
+                onOriginMoved = onOriginDragged,
+                onDestinationMoved = onDestinationDragged,
+                onOriginTap = { onSelectDriverTarget(DriverPointTarget.Origin) },
+                onDestinationTap = { onSelectDriverTarget(DriverPointTarget.Destination) },
+                onExtraPinMoved = onWaypointDragged,
+                onExtraPinTap = onWaypointPinTapped,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -547,13 +662,20 @@ private fun DriverMapPreview() {
                     totalSeatPrice = 29.74,
                 ),
             ),
-            onSelectPointTarget = {},
+            onSelectDriverTarget = {},
             onMapTap = {},
+            onOriginDragged = {},
+            onDestinationDragged = {},
+            onWaypointDragged = { _, _ -> },
+            onWaypointPinTapped = {},
+            onAddWaypoint = {},
+            onRemoveWaypoint = {},
             onSelectPreset = {},
             onSwapPoints = {},
             onCenterGpsClick = {},
             onDepartureTimeSelected = { _, _ -> },
             onSeatsSelected = {},
+            onDismissInfoNotice = {},
             onPublishClick = {},
             onNavigateToTrips = {},
             onNavigateToProfile = {},

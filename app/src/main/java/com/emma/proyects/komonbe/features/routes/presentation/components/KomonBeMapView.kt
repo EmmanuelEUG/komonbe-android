@@ -57,6 +57,8 @@ data class MapPinOverlay(
     val badge: String,
     val title: String,
     val isAccent: Boolean = false,
+    val id: String = badge,
+    val draggable: Boolean = false,
 )
 
 @Composable
@@ -71,6 +73,15 @@ fun KomonBeMapView(
     liveDriverPoint: LatLngPoint? = null,
     extraPins: List<MapPinOverlay> = emptyList(),
     lineColorHex: Int = 0xFF0F766E.toInt(),
+    originBadge: String = "A",
+    destinationBadge: String = "B",
+    draggableMarkers: Boolean = false,
+    onOriginMoved: ((LatLngPoint) -> Unit)? = null,
+    onDestinationMoved: ((LatLngPoint) -> Unit)? = null,
+    onOriginTap: (() -> Unit)? = null,
+    onDestinationTap: (() -> Unit)? = null,
+    onExtraPinMoved: ((String, LatLngPoint) -> Unit)? = null,
+    onExtraPinTap: ((String) -> Unit)? = null,
 ) {
     if (LocalInspectionMode.current) {
         MapPreviewPlaceholder(modifier = modifier)
@@ -80,6 +91,13 @@ fun KomonBeMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnMapTap by rememberUpdatedState(onMapTap)
+    val latestOnOriginMoved by rememberUpdatedState(onOriginMoved)
+    val latestOnDestinationMoved by rememberUpdatedState(onDestinationMoved)
+    val latestOnOriginTap by rememberUpdatedState(onOriginTap)
+    val latestOnDestinationTap by rememberUpdatedState(onDestinationTap)
+    val latestOnExtraPinMoved by rememberUpdatedState(onExtraPinMoved)
+    val latestOnExtraPinTap by rememberUpdatedState(onExtraPinTap)
+    val isDraggingRef = remember { booleanArrayOf(false) }
 
     val mapView = remember(context) {
         Configuration.getInstance().apply {
@@ -91,21 +109,17 @@ fun KomonBeMapView(
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            controller.setZoom(13.8)
+            controller.setZoom(14.5)
             controller.setCenter(GeoPoint(origin.lat, origin.lng))
         }
     }
 
-    val pinDrawables = remember(context) {
-        PinDrawableCache(
-            origin = createBadgePinDrawable(context, "A", 0xFF0F766E.toInt()),
-            destination = createBadgePinDrawable(context, "B", 0xFFDC2626.toInt()),
-            pickup = createBadgePinDrawable(context, "S", 0xFF3730A3.toInt()),
-            dropoff = createBadgePinDrawable(context, "D", 0xFF7E22CE.toInt()),
-            driverCar = createBadgePinDrawable(context, "V", 0xFF3730A3.toInt(), large = true),
-            extraPrimary = createBadgePinDrawable(context, "P", 0xFF3730A3.toInt()),
-            extraAccent = createBadgePinDrawable(context, "P", 0xFF7E22CE.toInt()),
-        )
+    val badgeDrawables = remember(context) { mutableMapOf<String, BitmapDrawable>() }
+    fun getBadgeDrawable(label: String, fillColor: Int, large: Boolean = false): BitmapDrawable {
+        val key = "$label|$fillColor|$large"
+        return badgeDrawables.getOrPut(key) {
+            createBadgePinDrawable(context, label, fillColor, large)
+        }
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
@@ -123,10 +137,12 @@ fun KomonBeMapView(
         }
     }
 
-    LaunchedEffect(cameraFocusTrigger, selectedMatch?.routeId, routePath.size) {
+    LaunchedEffect(cameraFocusTrigger, selectedMatch?.routeId) {
+        if (isDraggingRef[0]) return@LaunchedEffect
         val points = buildList {
             add(GeoPoint(origin.lat, origin.lng))
             add(GeoPoint(destination.lat, destination.lng))
+            extraPins.forEach { add(GeoPoint(it.point.lat, it.point.lng)) }
             selectedMatch?.let { match ->
                 add(GeoPoint(match.pickupPoint.lat, match.pickupPoint.lng))
                 add(GeoPoint(match.dropoffPoint.lat, match.dropoffPoint.lng))
@@ -158,6 +174,7 @@ fun KomonBeMapView(
         factory = { mapView },
         modifier = modifier.fillMaxSize(),
         update = { view ->
+            if (isDraggingRef[0]) return@AndroidView
             view.overlays.clear()
 
             view.overlays.add(
@@ -224,7 +241,7 @@ fun KomonBeMapView(
                         mapView = view,
                         point = match.pickupPoint,
                         title = "Abordaje (${match.walkToPickupMeters}m)",
-                        iconDrawable = pinDrawables.pickup,
+                        iconDrawable = getBadgeDrawable("S", 0xFF3730A3.toInt()),
                     ),
                 )
                 view.overlays.add(
@@ -232,38 +249,51 @@ fun KomonBeMapView(
                         mapView = view,
                         point = match.dropoffPoint,
                         title = "Descenso (${match.walkFromDropoffMeters}m)",
-                        iconDrawable = pinDrawables.dropoff,
+                        iconDrawable = getBadgeDrawable("D", 0xFF7E22CE.toInt()),
                     ),
                 )
             }
 
-            view.overlays.add(
-                createMarker(
-                    mapView = view,
-                    point = origin,
-                    title = "Punto A • Origen",
-                    iconDrawable = pinDrawables.origin,
-                ),
-            )
-            view.overlays.add(
-                createMarker(
-                    mapView = view,
-                    point = destination,
-                    title = "Punto B • Destino",
-                    iconDrawable = pinDrawables.destination,
-                ),
-            )
-
             extraPins.forEach { pin ->
+                val color = if (pin.isAccent) 0xFF7E22CE.toInt() else 0xFF3730A3.toInt()
                 view.overlays.add(
-                    createMarker(
+                    createInteractiveMarker(
                         mapView = view,
                         point = pin.point,
                         title = pin.title,
-                        iconDrawable = if (pin.isAccent) pinDrawables.extraAccent else pinDrawables.extraPrimary,
+                        iconDrawable = getBadgeDrawable(pin.badge.take(2), color),
+                        draggable = pin.draggable || draggableMarkers,
+                        isDraggingRef = isDraggingRef,
+                        onMoved = { movedPoint -> latestOnExtraPinMoved?.invoke(pin.id, movedPoint) },
+                        onTap = { latestOnExtraPinTap?.invoke(pin.id) },
                     ),
                 )
             }
+
+            view.overlays.add(
+                createInteractiveMarker(
+                    mapView = view,
+                    point = origin,
+                    title = "Origen",
+                    iconDrawable = getBadgeDrawable(originBadge, 0xFF0F766E.toInt()),
+                    draggable = draggableMarkers && latestOnOriginMoved != null,
+                    isDraggingRef = isDraggingRef,
+                    onMoved = { movedPoint -> latestOnOriginMoved?.invoke(movedPoint) },
+                    onTap = latestOnOriginTap,
+                ),
+            )
+            view.overlays.add(
+                createInteractiveMarker(
+                    mapView = view,
+                    point = destination,
+                    title = "Destino",
+                    iconDrawable = getBadgeDrawable(destinationBadge, 0xFFDC2626.toInt()),
+                    draggable = draggableMarkers && latestOnDestinationMoved != null,
+                    isDraggingRef = isDraggingRef,
+                    onMoved = { movedPoint -> latestOnDestinationMoved?.invoke(movedPoint) },
+                    onTap = latestOnDestinationTap,
+                ),
+            )
 
             liveDriverPoint?.let { carPoint ->
                 view.overlays.add(
@@ -271,7 +301,7 @@ fun KomonBeMapView(
                         mapView = view,
                         point = carPoint,
                         title = "Vehículo en curso (Firebase GPS)",
-                        iconDrawable = pinDrawables.driverCar,
+                        iconDrawable = getBadgeDrawable("V", 0xFF3730A3.toInt(), large = true),
                     ),
                 )
             }
@@ -280,16 +310,6 @@ fun KomonBeMapView(
         },
     )
 }
-
-private data class PinDrawableCache(
-    val origin: BitmapDrawable,
-    val destination: BitmapDrawable,
-    val pickup: BitmapDrawable,
-    val dropoff: BitmapDrawable,
-    val driverCar: BitmapDrawable,
-    val extraPrimary: BitmapDrawable,
-    val extraAccent: BitmapDrawable,
-)
 
 private fun buildDashedWalkPolyline(
     from: LatLngPoint,
@@ -320,6 +340,51 @@ private fun createMarker(
     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
 }
 
+private fun createInteractiveMarker(
+    mapView: MapView,
+    point: LatLngPoint,
+    title: String,
+    iconDrawable: BitmapDrawable,
+    draggable: Boolean,
+    isDraggingRef: BooleanArray,
+    onMoved: (LatLngPoint) -> Unit,
+    onTap: (() -> Unit)?,
+): Marker = Marker(mapView).apply {
+    position = GeoPoint(point.lat, point.lng)
+    this.title = title
+    icon = iconDrawable
+    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+    isDraggable = draggable
+    if (draggable) {
+        setOnMarkerDragListener(
+            object : Marker.OnMarkerDragListener {
+                override fun onMarkerDragStart(marker: Marker?) {
+                    isDraggingRef[0] = true
+                }
+
+                override fun onMarkerDrag(marker: Marker?) = Unit
+
+                override fun onMarkerDragEnd(marker: Marker?) {
+                    isDraggingRef[0] = false
+                    marker ?: return
+                    onMoved(
+                        LatLngPoint(
+                            lat = marker.position.latitude,
+                            lng = marker.position.longitude,
+                        ),
+                    )
+                }
+            },
+        )
+    }
+    if (onTap != null) {
+        setOnMarkerClickListener { _, _ ->
+            onTap()
+            true
+        }
+    }
+}
+
 private fun createBadgePinDrawable(
     context: Context,
     label: String,
@@ -327,8 +392,8 @@ private fun createBadgePinDrawable(
     large: Boolean = false,
 ): BitmapDrawable {
     val density = context.resources.displayMetrics.density
-    val baseDp = if (large) 40f else 34f
-    val sizePx = (baseDp * density).toInt().coerceAtLeast(48)
+    val baseDp = if (large) 40f else 36f
+    val sizePx = (baseDp * density).toInt().coerceAtLeast(52)
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val cx = sizePx / 2f
@@ -347,9 +412,14 @@ private fun createBadgePinDrawable(
     }
     canvas.drawCircle(cx, cy, outerRadius - 2.5f * density, fillPaint)
 
+    val textSizeSp = when {
+        large -> 13.5f
+        label.length >= 2 -> 11f
+        else -> 13f
+    }
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
-        textSize = (if (large) 14f else 13f) * density
+        textSize = textSizeSp * density
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
