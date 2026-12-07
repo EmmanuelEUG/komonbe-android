@@ -7,8 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,13 +76,10 @@ import com.emma.proyects.komonbe.ui.theme.AlertRed
 import com.emma.proyects.komonbe.ui.theme.HighlandMist
 import com.emma.proyects.komonbe.ui.theme.IndigoMaya
 import com.emma.proyects.komonbe.ui.theme.IndigoMayaLight
-import com.emma.proyects.komonbe.ui.theme.JadeLight
 import com.emma.proyects.komonbe.ui.theme.KomonBeTheme
 import com.emma.proyects.komonbe.ui.theme.LightThreadOutline
 import com.emma.proyects.komonbe.ui.theme.MountainSlate
 import com.emma.proyects.komonbe.ui.theme.ObsidianInk
-import com.emma.proyects.komonbe.ui.theme.OnIndigoMayaContainer
-import com.emma.proyects.komonbe.ui.theme.OnJadeContainer
 import com.emma.proyects.komonbe.ui.theme.QuetzalTurquoise
 import com.emma.proyects.komonbe.ui.theme.SplashAccentTeal
 import com.emma.proyects.komonbe.ui.theme.SurfaceCard
@@ -186,8 +180,6 @@ fun ProfileContent(
                 }
 
                 uiState.user?.let { user ->
-                    ActiveRolesCard(user = user)
-
                     if (user.role == UserRole.DRIVER) {
                         VehicleSummaryCard(
                             vehicle = user.vehicle,
@@ -342,95 +334,6 @@ private fun ProfileHeader(
             }
         }
         TzotzilGrecaBorder(darkBackground = true)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ActiveRolesCard(user: User) {
-    ProfileCardContainer {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Roles activos:",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ObsidianInk,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RoleChip(
-                        label = "Pasajero",
-                        isActive = user.role == UserRole.PASSENGER,
-                        activeContainer = JadeLight,
-                        activeContent = OnJadeContainer,
-                    )
-                    RoleChip(
-                        label = "Conductor",
-                        isActive = user.role == UserRole.DRIVER,
-                        activeContainer = IndigoMayaLight,
-                        activeContent = OnIndigoMayaContainer,
-                    )
-                }
-            }
-
-            Text(
-                text = "Aportaciones sin comisión (0%)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = QuetzalTurquoise,
-                fontWeight = FontWeight.Medium,
-            )
-
-            Text(
-                text = "Viajes: ${user.totalTripsAsDriver} como conductor • ${user.totalTripsAsPassenger} como pasajero",
-                style = MaterialTheme.typography.labelSmall,
-                color = MountainSlate,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RoleChip(
-    label: String,
-    isActive: Boolean,
-    activeContainer: Color,
-    activeContent: Color,
-) {
-    Surface(
-        color = if (isActive) activeContainer else HighlandMist,
-        shape = RoundedCornerShape(50),
-        border = if (isActive) {
-            BorderStroke(1.5.dp, activeContent.copy(alpha = 0.55f))
-        } else {
-            BorderStroke(1.dp, LightThreadOutline)
-        },
-        modifier = Modifier.semantics {
-            contentDescription = if (isActive) "$label activo" else label
-        },
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isActive) activeContent else MountainSlate,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-        )
     }
 }
 
