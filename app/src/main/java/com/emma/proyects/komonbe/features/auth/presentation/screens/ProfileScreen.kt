@@ -89,7 +89,6 @@ import com.emma.proyects.komonbe.ui.theme.OnJadeContainer
 import com.emma.proyects.komonbe.ui.theme.QuetzalTurquoise
 import com.emma.proyects.komonbe.ui.theme.SplashAccentTeal
 import com.emma.proyects.komonbe.ui.theme.SurfaceCard
-import com.emma.proyects.komonbe.ui.theme.ZinacantanPurple
 
 @Composable
 fun ProfileScreen(
@@ -158,7 +157,6 @@ fun ProfileContent(
         ProfileHeader(
             user = uiState.user,
             totalTrips = uiState.totalTrips,
-            isServerVerified = uiState.isServerVerified,
             isRefreshing = uiState.isRefreshing,
             onRefreshClick = onRefreshProfile,
         )
@@ -241,7 +239,6 @@ fun ProfileContent(
 private fun ProfileHeader(
     user: User?,
     totalTrips: Int,
-    isServerVerified: Boolean,
     isRefreshing: Boolean,
     onRefreshClick: () -> Unit,
 ) {
@@ -342,63 +339,9 @@ private fun ProfileHeader(
                         }
                     }
                 }
-
-                HeaderStatusPillsRow(isServerVerified = isServerVerified)
             }
         }
         TzotzilGrecaBorder(darkBackground = true)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HeaderStatusPillsRow(
-    isServerVerified: Boolean,
-) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        HeaderStatusPill(
-            text = if (isServerVerified) {
-                "Perfil Activo • KomonBe"
-            } else {
-                "Sesión Local • KomonBe"
-            },
-            containerColor = QuetzalTurquoise,
-        )
-        HeaderStatusPill(
-            text = "Cuenta global verificada",
-            containerColor = ZinacantanPurple,
-        )
-    }
-}
-
-@Composable
-private fun HeaderStatusPill(
-    text: String,
-    containerColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(50),
-        modifier = modifier.heightIn(min = 32.dp),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
     }
 }
 
