@@ -8,8 +8,8 @@ enum class ContactCategory(val label: String) {
 
 data class SupportChannels(
     val email: String = "soporte@komonbe.mx",
-    val phone: String = "+529611234567",
-    val whatsappNumber: String = "529611234567",
+    val phone: String = "+529601172632",
+    val whatsappNumber: String = "529601172632",
 )
 
 data class ContactTicket(

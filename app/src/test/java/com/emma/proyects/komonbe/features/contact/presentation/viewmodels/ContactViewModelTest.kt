@@ -10,6 +10,7 @@ import com.emma.proyects.komonbe.features.auth.domain.repositories.AuthRepositor
 import com.emma.proyects.komonbe.features.auth.domain.usecases.ObserveSessionUseCase
 import com.emma.proyects.komonbe.features.contact.domain.entities.ContactCategory
 import com.emma.proyects.komonbe.features.contact.domain.entities.ContactTicket
+import com.emma.proyects.komonbe.features.contact.domain.entities.SupportChannels
 import com.emma.proyects.komonbe.features.contact.domain.repositories.ContactRepository
 import com.emma.proyects.komonbe.features.contact.domain.usecases.GetMyContactTicketsUseCase
 import com.emma.proyects.komonbe.features.contact.domain.usecases.SubmitContactTicketUseCase
@@ -128,4 +129,33 @@ class ContactViewModelTest {
         assertEquals(1, vm.uiState.value.myTickets.size)
         coVerify(exactly = 1) { hapticRepository.playFeedback(HapticFeedbackType.BOOKING_RESERVED) }
     }
+
+    @Test
+    fun `keeps 9601172632 phone and WhatsApp channels even if legacy server returns 9611234567`() =
+        runTest(dispatcher) {
+            val legacyResponseTicket = sampleTicket.copy(
+                supportChannels = SupportChannels(
+                    email = "soporte@komonbe.mx",
+                    phone = "+529611234567",
+                    whatsappNumber = "529611234567",
+                ),
+            )
+            coEvery { contactRepository.submitContactMessage(any(), true) } returns Result.success(
+                legacyResponseTicket,
+            )
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            assertEquals("+529601172632", vm.uiState.value.supportChannels.phone)
+            assertEquals("529601172632", vm.uiState.value.supportChannels.whatsappNumber)
+
+            vm.onSubjectChange("Consulta de ruta")
+            vm.onMessageChange("Necesito ayuda para confirmar mi viaje de prueba.")
+            vm.onSubmitClick()
+            advanceUntilIdle()
+
+            assertEquals("+529601172632", vm.uiState.value.supportChannels.phone)
+            assertEquals("529601172632", vm.uiState.value.supportChannels.whatsappNumber)
+        }
 }

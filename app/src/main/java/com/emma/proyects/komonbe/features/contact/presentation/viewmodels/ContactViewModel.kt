@@ -124,7 +124,10 @@ class ContactViewModel @Inject constructor(
                             fieldErrors = emptyMap(),
                             error = null,
                             successMessage = "Mensaje #${created.id} enviado a soporte KomonBe. Te responderemos a ${created.email}.",
-                            supportChannels = created.supportChannels,
+                            supportChannels = created.supportChannels.takeUnless { channels ->
+                                channels.phone.contains("9611234567") ||
+                                    channels.whatsappNumber.contains("9611234567")
+                            } ?: state.supportChannels,
                             myTickets = listOf(created) + state.myTickets,
                         )
                     },
