@@ -12,6 +12,7 @@ import com.emma.proyects.komonbe.features.auth.presentation.screens.ProfileScree
 import com.emma.proyects.komonbe.features.auth.presentation.screens.RegisterScreen
 import com.emma.proyects.komonbe.features.auth.presentation.screens.SplashScreen
 import com.emma.proyects.komonbe.features.bookings.presentation.screens.DriverCheckoutQrScreen
+import com.emma.proyects.komonbe.features.bookings.presentation.screens.TripHistoryScreen
 import com.emma.proyects.komonbe.features.bookings.presentation.screens.TripsScreen
 import com.emma.proyects.komonbe.features.routes.presentation.screens.ExploreScreen
 
@@ -97,6 +98,9 @@ fun AppNavHost(
                     navController.navigate(Screen.DriverQr.createRoute(bookingId))
                 },
                 onNavigateToExplore = { navigateToTab(Screen.Explore.route) },
+                onNavigateToHistory = {
+                    navController.navigate(Screen.TripHistory.route)
+                },
             )
         }
 
@@ -109,10 +113,18 @@ fun AppNavHost(
             )
         }
 
+        composable(Screen.TripHistory.route) {
+            TripHistoryScreen(
+                onNavigateBack = { navController.popBackStack() },
+            )
+        }
+
         composable(Screen.Profile.route) {
             ProfileScreen(
                 onLoggedOut = navigateToLoginReset,
-                onNavigateToTrips = { navigateToTab(Screen.Trips.route) },
+                onNavigateToTripHistory = {
+                    navController.navigate(Screen.TripHistory.route)
+                },
             )
         }
     }

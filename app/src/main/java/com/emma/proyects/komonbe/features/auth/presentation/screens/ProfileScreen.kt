@@ -89,6 +89,7 @@ fun ProfileScreen(
     onLoggedOut: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToTrips: (() -> Unit)? = null,
+    onNavigateToTripHistory: (() -> Unit)? = null,
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -111,10 +112,10 @@ fun ProfileScreen(
         onSaveVehicle = viewModel::saveVehicleChanges,
         onPushToggle = viewModel::onPushNotificationsToggle,
         onTripHistoryClick = {
-            if (onNavigateToTrips != null) {
-                onNavigateToTrips()
-            } else {
-                viewModel.onTripHistoryClick()
+            when {
+                onNavigateToTripHistory != null -> onNavigateToTripHistory()
+                onNavigateToTrips != null -> onNavigateToTrips()
+                else -> viewModel.onTripHistoryClick()
             }
         },
         onDismissStatusMessage = viewModel::clearStatusMessage,

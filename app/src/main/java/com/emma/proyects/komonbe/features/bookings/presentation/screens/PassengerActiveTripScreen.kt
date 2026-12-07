@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
@@ -39,9 +40,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +68,7 @@ import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
 import com.emma.proyects.komonbe.features.bookings.presentation.viewmodels.PassengerTripsViewModel
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
+import com.emma.proyects.komonbe.features.routes.domain.entities.TripRoute
 import com.emma.proyects.komonbe.features.routes.domain.utils.RouteFormatters
 import com.emma.proyects.komonbe.features.routes.presentation.components.KomonBeMapView
 import com.emma.proyects.komonbe.ui.theme.AlertRed
@@ -83,6 +87,30 @@ import com.emma.proyects.komonbe.ui.theme.SurfaceCard
 import com.emma.proyects.komonbe.ui.theme.TextileLilac
 import java.util.Locale
 
+private val HIDDEN_PASSENGER_TRIP_STATUSES = setOf("FINALIZADA", "COMPLETED", "CANCELLED")
+
+private fun isActiveOrUpcomingRoute(route: TripRoute): Boolean {
+    val name = route.status.name.uppercase()
+    val label = route.status.label.uppercase()
+    return name !in HIDDEN_PASSENGER_TRIP_STATUSES && label !in HIDDEN_PASSENGER_TRIP_STATUSES
+}
+
+private fun isActiveOrUpcomingBooking(
+    booking: Booking,
+    activeRoute: TripRoute?,
+): Boolean {
+    val statusName = booking.status.name.uppercase()
+    val statusLabel = booking.status.label.uppercase()
+    if (statusName in HIDDEN_PASSENGER_TRIP_STATUSES || statusLabel in HIDDEN_PASSENGER_TRIP_STATUSES) {
+        return false
+    }
+    val routeForBooking = activeRoute?.takeIf { it.id == booking.routeId }
+    if (routeForBooking != null && !isActiveOrUpcomingRoute(routeForBooking)) {
+        return false
+    }
+    return true
+}
+
 /**
  * Pantalla 06: Active passenger booking map with live Firebase Realtime GPS and Push FCM sync.
  */
@@ -90,6 +118,7 @@ import java.util.Locale
 fun PassengerActiveTripScreen(
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
     viewModel: PassengerTripsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -101,6 +130,7 @@ fun PassengerActiveTripScreen(
         onCancelBooking = viewModel::cancelActiveBooking,
         onDismissStatus = viewModel::dismissStatusMessage,
         onNavigateToExplore = onNavigateToExplore,
+        onNavigateToHistory = onNavigateToHistory,
         modifier = modifier,
     )
 }
@@ -115,8 +145,29 @@ fun PassengerActiveTripContent(
     onDismissStatus: () -> Unit,
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
 ) {
-    val booking = uiState.activeBooking
+    val activeBookings = uiState.bookings.filter { booking ->
+        isActiveOrUpcomingBooking(booking, uiState.activeRoute)
+    }
+    val booking = activeBookings.firstOrNull { it.bookingId == uiState.selectedBookingId }
+        ?: activeBookings.firstOrNull {
+            it.status == BookingStatus.RESERVED ||
+                it.status == BookingStatus.PENDING_PAYMENT ||
+                it.status == BookingStatus.PAID
+        }
+        ?: activeBookings.firstOrNull()
+
+    LaunchedEffect(booking?.bookingId, uiState.selectedBookingId) {
+        val targetId = booking?.bookingId
+        if (
+            targetId != null &&
+            uiState.selectedBookingId != null &&
+            activeBookings.none { it.bookingId == uiState.selectedBookingId }
+        ) {
+            onSelectBooking(targetId)
+        }
+    }
 
     if (booking == null) {
         TzotzilPatternBackground(
@@ -173,6 +224,23 @@ fun PassengerActiveTripContent(
                             ) {
                                 Text("Actualizar lista", color = IndigoMaya)
                             }
+                            TextButton(
+                                onClick = onNavigateToHistory,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = null,
+                                    tint = IndigoMaya,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Ver historial de viajes",
+                                    color = IndigoMaya,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }
@@ -181,7 +249,7 @@ fun PassengerActiveTripContent(
         return
     }
 
-    val route = uiState.activeRoute
+    val route = uiState.activeRoute?.takeIf { it.id == booking.routeId }
     val pickupPoint = booking.pickupPoint ?: route?.routePath?.firstOrNull() ?: LatLngPoint(16.7530, -93.1157)
     val dropoffPoint = booking.dropoffPoint ?: route?.routePath?.lastOrNull() ?: LatLngPoint(16.6214, -93.0992)
     val sheetState = rememberStandardBottomSheetState(
@@ -223,12 +291,12 @@ fun PassengerActiveTripContent(
                                 .background(LightThreadOutline),
                         )
 
-                        if (uiState.bookings.size > 1) {
+                        if (activeBookings.size > 1) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 contentPadding = PaddingValues(vertical = 2.dp),
                             ) {
-                                items(uiState.bookings, key = { it.bookingId }) { item ->
+                                items(activeBookings, key = { it.bookingId }) { item ->
                                     val selected = item.bookingId == booking.bookingId
                                     Surface(
                                         color = if (selected) IndigoMayaLight else HighlandMist,
@@ -490,6 +558,22 @@ fun PassengerActiveTripContent(
                             color = MountainSlate,
                         )
                     }
+
+                    IconButton(
+                        onClick = onNavigateToHistory,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(IndigoMayaLight),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.History,
+                            contentDescription = "Historial de viajes",
+                            tint = IndigoMaya,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     IconButton(
                         onClick = onRefreshClick,

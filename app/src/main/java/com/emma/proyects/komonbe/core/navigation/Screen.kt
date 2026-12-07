@@ -51,6 +51,11 @@ sealed class Screen(
         fun createRoute(bookingId: Int): String = "driver_qr/$bookingId"
     }
 
+    data object TripHistory : Screen(
+        route = "trip_history",
+        title = "Historial de viajes",
+    )
+
     companion object {
         val bottomNavItems: List<Screen> = listOf(Explore, Trips, Profile)
         val bottomNavRoutes: Set<String> = bottomNavItems.mapTo(mutableSetOf()) { it.route }

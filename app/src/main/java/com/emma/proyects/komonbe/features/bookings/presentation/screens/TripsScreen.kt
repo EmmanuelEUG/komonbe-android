@@ -22,6 +22,7 @@ fun TripsScreen(
     onOpenCheckoutQr: (Int) -> Unit,
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
     exploreViewModel: ExploreViewModel = hiltViewModel(),
 ) {
     val role by exploreViewModel.userRole.collectAsStateWithLifecycle()
@@ -29,11 +30,13 @@ fun TripsScreen(
     when (role) {
         UserRole.PASSENGER -> PassengerActiveTripScreen(
             onNavigateToExplore = onNavigateToExplore,
+            onNavigateToHistory = onNavigateToHistory,
             modifier = modifier,
         )
         UserRole.DRIVER -> DriverTripsScreen(
             onOpenCheckoutQr = onOpenCheckoutQr,
             onNavigateToExplore = onNavigateToExplore,
+            onNavigateToHistory = onNavigateToHistory,
             modifier = modifier,
         )
         null -> Box(

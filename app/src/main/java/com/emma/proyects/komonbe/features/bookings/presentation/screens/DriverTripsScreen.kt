@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.QrCode2
@@ -96,6 +97,18 @@ import com.emma.proyects.komonbe.ui.theme.SurfaceCard
 import com.emma.proyects.komonbe.ui.theme.TextileLilac
 import com.emma.proyects.komonbe.ui.theme.ZinacantanPurple
 
+private val HIDDEN_DRIVER_TRIP_STATUSES = setOf("FINALIZADA", "COMPLETED", "CANCELLED")
+
+private fun isActiveOrUpcomingRoute(route: TripRoute): Boolean {
+    val name = route.status.name.uppercase()
+    val label = route.status.label.uppercase()
+    return name !in HIDDEN_DRIVER_TRIP_STATUSES && label !in HIDDEN_DRIVER_TRIP_STATUSES
+}
+
+private fun isActiveOrUpcomingPassengerStatus(status: String): Boolean {
+    return status.uppercase() !in HIDDEN_DRIVER_TRIP_STATUSES
+}
+
 /**
  * Pantallas 07 y 08: Driver bookings management (ACTIVE/FULL) and in-progress trip HUD with live
  * Firebase Realtime GPS publishing and CoDi checkout QR actions.
@@ -105,6 +118,7 @@ fun DriverTripsScreen(
     onOpenCheckoutQr: (Int) -> Unit,
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
     viewModel: DriverTripsViewModel = hiltViewModel(),
 ) {
     val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
@@ -135,6 +149,7 @@ fun DriverTripsScreen(
         onOpenCheckoutQr = onOpenCheckoutQr,
         onDismissStatus = viewModel::dismissStatusMessage,
         onNavigateToExplore = onNavigateToExplore,
+        onNavigateToHistory = onNavigateToHistory,
         modifier = modifier,
     )
 }
@@ -152,8 +167,23 @@ fun DriverTripsContent(
     onDismissStatus: () -> Unit,
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
 ) {
-    val activeEntry = uiState.activeRouteEntry
+    val activeRoutes = uiState.routes.filter { isActiveOrUpcomingRoute(it.route) }
+    val activeEntry = activeRoutes.firstOrNull { it.route.id == uiState.selectedRouteId }
+        ?: activeRoutes.firstOrNull { it.route.status == RouteStatus.IN_PROGRESS }
+        ?: activeRoutes.firstOrNull()
+
+    LaunchedEffect(activeEntry?.route?.id, uiState.selectedRouteId) {
+        val entryId = activeEntry?.route?.id
+        if (
+            entryId != null &&
+            uiState.selectedRouteId != null &&
+            activeRoutes.none { it.route.id == uiState.selectedRouteId }
+        ) {
+            onSelectRoute(entryId)
+        }
+    }
 
     if (activeEntry == null) {
         TzotzilPatternBackground(
@@ -210,6 +240,23 @@ fun DriverTripsContent(
                             ) {
                                 Text("Actualizar", color = IndigoMaya)
                             }
+                            TextButton(
+                                onClick = onNavigateToHistory,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = null,
+                                    tint = IndigoMaya,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Ver historial de viajes",
+                                    color = IndigoMaya,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }
@@ -218,26 +265,33 @@ fun DriverTripsContent(
         return
     }
 
-    if (activeEntry.route.status == RouteStatus.IN_PROGRESS) {
+    val visibleEntry = activeEntry.copy(
+        passengers = activeEntry.passengers.filter { isActiveOrUpcomingPassengerStatus(it.status) },
+    )
+
+    if (visibleEntry.route.status == RouteStatus.IN_PROGRESS) {
         DriverInProgressTripScreen(
             uiState = uiState,
-            entry = activeEntry,
+            entry = visibleEntry,
             onRefresh = onRefresh,
             onCompleteTrip = onCompleteTrip,
             onOpenCheckoutQr = onOpenCheckoutQr,
             onDismissStatus = onDismissStatus,
+            onNavigateToHistory = onNavigateToHistory,
             modifier = modifier,
         )
     } else {
         DriverBookingsScreen(
             uiState = uiState,
-            entry = activeEntry,
+            activeRoutes = activeRoutes,
+            entry = visibleEntry,
             onRefresh = onRefresh,
             onSelectRoute = onSelectRoute,
             onStartTrip = onStartTrip,
             onPreviewPassengerMap = onPreviewPassengerMap,
             onOpenCheckoutQr = onOpenCheckoutQr,
             onDismissStatus = onDismissStatus,
+            onNavigateToHistory = onNavigateToHistory,
             modifier = modifier,
         )
     }
@@ -289,6 +343,7 @@ fun DriverTripsContent(
 @Composable
 private fun DriverBookingsScreen(
     uiState: DriverTripsUIState,
+    activeRoutes: List<DriverRouteWithBookings>,
     entry: DriverRouteWithBookings,
     onRefresh: () -> Unit,
     onSelectRoute: (Int) -> Unit,
@@ -296,9 +351,12 @@ private fun DriverBookingsScreen(
     onPreviewPassengerMap: (DriverPassengerBooking) -> Unit,
     onOpenCheckoutQr: (Int) -> Unit,
     onDismissStatus: () -> Unit,
+    onNavigateToHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val route = entry.route
+    val bookedCount = entry.passengers.size
+    val expectedToCollectTotal = entry.passengers.sumOf { it.totalAmount }
 
     Column(modifier = modifier.fillMaxSize()) {
         TzotzilPatternBackground(
@@ -333,6 +391,20 @@ private fun DriverBookingsScreen(
                         )
                     }
                     IconButton(
+                        onClick = onNavigateToHistory,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.History,
+                            contentDescription = "Historial de viajes",
+                            tint = Color.White,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
                         onClick = onRefresh,
                         modifier = Modifier
                             .size(44.dp)
@@ -353,12 +425,12 @@ private fun DriverBookingsScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     SummaryStatPill(
-                        text = "${uiState.bookedCount} reservados",
+                        text = "$bookedCount reservados",
                         containerColor = QuetzalTurquoise,
                         contentColor = Color.White,
                     )
                     SummaryStatPill(
-                        text = "${RouteFormatters.formatMxn(uiState.expectedToCollectTotal)} por cobrar",
+                        text = "${RouteFormatters.formatMxn(expectedToCollectTotal)} por cobrar",
                         containerColor = IndigoMayaLight,
                         contentColor = IndigoMaya,
                     )
@@ -369,12 +441,12 @@ private fun DriverBookingsScreen(
                     )
                 }
 
-                if (uiState.routes.size > 1) {
+                if (activeRoutes.size > 1) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(vertical = 2.dp),
                     ) {
-                        items(uiState.routes, key = { it.route.id }) { item ->
+                        items(activeRoutes, key = { it.route.id }) { item ->
                             val selected = item.route.id == route.id
                             Surface(
                                 color = if (selected) Color.White else Color.White.copy(alpha = 0.18f),
@@ -491,7 +563,7 @@ private fun DriverBookingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Iniciar viaje (${uiState.bookedCount} reservas • Push FCM)",
+                                    text = "Iniciar viaje ($bookedCount reservas • Push FCM)",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -671,9 +743,12 @@ private fun DriverInProgressTripScreen(
     onCompleteTrip: () -> Unit,
     onOpenCheckoutQr: (Int) -> Unit,
     onDismissStatus: () -> Unit,
+    onNavigateToHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val route = entry.route
+    val bookedCount = entry.passengers.size
+    val paidCount = entry.passengers.count { it.status.equals("PAID", ignoreCase = true) }
     val originPoint = route.routePath.firstOrNull() ?: LatLngPoint(16.7530, -93.1157)
     val destPoint = route.routePath.lastOrNull() ?: LatLngPoint(16.6214, -93.0992)
     val sheetState = rememberStandardBottomSheetState(
@@ -931,7 +1006,7 @@ private fun DriverInProgressTripScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Viaje en curso • ${uiState.paidCount} de ${uiState.bookedCount} pagados",
+                        text = "Viaje en curso • $paidCount de $bookedCount pagados",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
@@ -950,6 +1025,17 @@ private fun DriverInProgressTripScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(
+                        onClick = onNavigateToHistory,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.History,
+                            contentDescription = "Historial de viajes",
+                            tint = Color.White,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                     IconButton(
                         onClick = onRefresh,
                         modifier = Modifier.size(32.dp),
