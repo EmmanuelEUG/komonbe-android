@@ -1,6 +1,9 @@
 package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 
-import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
+import com.emma.proyects.komonbe.core.hardware.gps.domain.GpsRepository
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.HapticRepository
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.core.network.ApiException
 import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
@@ -35,7 +38,8 @@ class PassengerMapViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var routesRepository: RoutesRepository
     private lateinit var bookingsRepository: BookingsRepository
-    private lateinit var deviceLocationHelper: DeviceLocationHelper
+    private lateinit var gpsRepository: GpsRepository
+    private lateinit var hapticRepository: HapticRepository
     private lateinit var viewModel: PassengerMapViewModel
 
     private val sampleMatch = RouteMatch(
@@ -65,13 +69,19 @@ class PassengerMapViewModelTest {
         Dispatchers.setMain(dispatcher)
         routesRepository = mockk()
         bookingsRepository = mockk()
-        deviceLocationHelper = mockk {
-            io.mockk.every { getLastKnownSample() } returns null
+        gpsRepository = mockk {
+            io.mockk.every { getLastKnownLocation() } returns null
+            io.mockk.every { hasLocationPermission() } returns false
+        }
+        hapticRepository = mockk {
+            io.mockk.every { isHapticAvailable() } returns false
+            coEvery { playFeedback(any()) } returns Result.success(Unit)
         }
         viewModel = PassengerMapViewModel(
             searchRoutesUseCase = SearchRoutesUseCase(routesRepository),
             reserveSeatUseCase = ReserveSeatUseCase(bookingsRepository),
-            deviceLocationHelper = deviceLocationHelper,
+            getLastKnownGpsUseCase = GetLastKnownGpsUseCase(gpsRepository),
+            triggerHapticFeedbackUseCase = TriggerHapticFeedbackUseCase(hapticRepository),
         )
     }
 

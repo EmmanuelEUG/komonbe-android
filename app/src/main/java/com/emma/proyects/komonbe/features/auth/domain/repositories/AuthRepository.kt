@@ -13,7 +13,10 @@ interface AuthRepository {
     suspend fun fetchMyProfile(): Result<User>
     suspend fun updateVehicle(params: UpdateVehicleParams): Result<Vehicle>
     suspend fun updateFcmToken(fcmToken: String?): Result<Boolean>
+    suspend fun registerDevice(deviceToken: String, deviceName: String = "Android Device"): Result<Boolean> =
+        updateFcmToken(deviceToken)
     fun observeSession(): Flow<AuthSession?>
     suspend fun getSavedSession(): AuthSession?
     suspend fun logout()
+    suspend fun clearLocalSessionOnly() {}
 }

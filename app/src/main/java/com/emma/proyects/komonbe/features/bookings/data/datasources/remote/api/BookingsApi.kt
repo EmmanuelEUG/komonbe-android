@@ -1,8 +1,10 @@
 package com.emma.proyects.komonbe.features.bookings.data.datasources.remote.api
 
+import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.BookingConfirmationDto
 import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.BookingDto
 import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.CodiOrderResponseDto
 import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.CreateBookingRequestDto
+import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.PayCodiQrRequestDto
 import com.emma.proyects.komonbe.features.bookings.data.datasources.remote.models.PaymentStatusResponseDto
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -28,6 +30,11 @@ interface BookingsApi {
     suspend fun createCodiOrder(
         @Path("bookingId") bookingId: Int,
     ): CodiOrderResponseDto
+
+    @POST("api/v1/bookings/codi-pay")
+    suspend fun payByCodiQr(
+        @Body request: PayCodiQrRequestDto,
+    ): BookingConfirmationDto
 
     @GET("api/v1/bookings/{bookingId}/payment-status")
     suspend fun checkPaymentStatus(

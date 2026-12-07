@@ -1,6 +1,9 @@
 package com.emma.proyects.komonbe.core.firebase
 
-import com.emma.proyects.komonbe.features.auth.domain.repositories.AuthRepository
+import android.os.Build
+import com.emma.proyects.komonbe.features.auth.domain.usecases.SyncTokenOnRotationUseCase
+import com.emma.proyects.komonbe.features.notifications.domain.entities.PushAlert
+import com.emma.proyects.komonbe.features.notifications.domain.repositories.PushRepository
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
@@ -17,20 +20,18 @@ import javax.inject.Inject
 class KomonBeMessagingService : FirebaseMessagingService() {
 
     @Inject
-    lateinit var authRepository: AuthRepository
+    lateinit var syncTokenOnRotationUseCase: SyncTokenOnRotationUseCase
 
     @Inject
-    lateinit var pushManager: FirebasePushManager
+    lateinit var pushRepository: PushRepository
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         serviceScope.launch {
-            val session = authRepository.getSavedSession()
-            if (session != null && session.pushNotificationsEnabled) {
-                authRepository.updateFcmToken(token)
-            }
+            val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Device" }
+            syncTokenOnRotationUseCase(token, deviceName)
         }
     }
 
@@ -48,11 +49,14 @@ class KomonBeMessagingService : FirebaseMessagingService() {
             title = title,
             body = body,
             notificationId = routeId ?: bookingId ?: System.currentTimeMillis().toInt(),
+            eventType = eventType,
+            routeId = routeId,
+            bookingId = bookingId,
         )
 
         serviceScope.launch {
-            pushManager.emitInAppNotification(
-                InAppPushNotification(
+            pushRepository.emitInAppAlert(
+                PushAlert(
                     eventType = eventType,
                     title = title,
                     body = body,

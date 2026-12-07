@@ -1,8 +1,5 @@
 package com.emma.proyects.komonbe.features.routes.presentation.screens
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -77,6 +74,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.emma.proyects.komonbe.core.permissions.rememberLocationPermissionRequester
 import com.emma.proyects.komonbe.features.auth.domain.entities.computeInitials
 import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErrorBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBePrimaryButton
@@ -113,13 +111,8 @@ fun PassengerMapScreen(
     viewModel: PassengerMapViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            viewModel.onCenterMapClick()
-        }
+    val requestLocationPermission = rememberLocationPermissionRequester {
+        viewModel.onCenterMapClick()
     }
 
     LaunchedEffect(uiState.createdBooking?.bookingId) {
@@ -138,10 +131,7 @@ fun PassengerMapScreen(
         onArrivalTimeSelected = viewModel::onArrivalTimeSelected,
         onWalkRadiusSelected = viewModel::onWalkRadiusSelected,
         onSeatsSelected = viewModel::onSeatsSelected,
-        onCenterMapClick = {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-            viewModel.onCenterMapClick()
-        },
+        onCenterMapClick = { requestLocationPermission() },
         onSearchClick = viewModel::searchRoutes,
         onExpandRadiusClick = viewModel::expandWalkRadiusAndRetry,
         onSelectRoute = viewModel::selectRoute,

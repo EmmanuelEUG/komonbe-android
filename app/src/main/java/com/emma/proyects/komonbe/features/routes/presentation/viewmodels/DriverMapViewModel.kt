@@ -2,8 +2,8 @@ package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
-import com.emma.proyects.komonbe.features.auth.domain.repositories.AuthRepository
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
+import com.emma.proyects.komonbe.features.auth.domain.usecases.ObserveSessionUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.CreateRouteParams
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.PlacePreset
@@ -17,6 +17,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -31,8 +32,8 @@ class DriverMapViewModel @Inject constructor(
     private val previewRouteUseCase: PreviewRouteUseCase,
     private val publishRouteUseCase: PublishRouteUseCase,
     private val getDriverRoutesUseCase: GetDriverRoutesUseCase,
-    private val authRepository: AuthRepository,
-    private val deviceLocationHelper: DeviceLocationHelper,
+    private val observeSessionUseCase: ObserveSessionUseCase,
+    private val getLastKnownGpsUseCase: GetLastKnownGpsUseCase,
 ) : ViewModel() {
 
     private val defaultDeparture = LocalTime.now().plusHours(1)
@@ -54,7 +55,7 @@ class DriverMapViewModel @Inject constructor(
 
     private fun loadInitialContext() {
         viewModelScope.launch {
-            val savedSeats = authRepository.getSavedSession()
+            val savedSeats = observeSessionUseCase().firstOrNull()
                 ?.user
                 ?.vehicle
                 ?.passengerCapacity
@@ -142,7 +143,7 @@ class DriverMapViewModel @Inject constructor(
     }
 
     fun onCenterMapOnGps() {
-        val sample = deviceLocationHelper.getLastKnownSample()
+        val sample = getLastKnownGpsUseCase()
         if (sample != null && _uiState.value.activePointTarget == MapPointTarget.ORIGIN) {
             _uiState.update {
                 it.copy(

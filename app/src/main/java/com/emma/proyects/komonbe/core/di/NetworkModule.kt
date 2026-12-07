@@ -4,20 +4,22 @@ import com.emma.proyects.komonbe.BuildConfig
 import com.emma.proyects.komonbe.core.network.ApiErrorParser
 import com.emma.proyects.komonbe.core.network.AuthInterceptor
 import com.emma.proyects.komonbe.core.network.BaseUrlResolver
+import com.emma.proyects.komonbe.core.network.DefaultSessionExpiryHandler
+import com.emma.proyects.komonbe.core.network.SessionExpiryHandler
 import com.emma.proyects.komonbe.core.network.TokenProvider
 import com.emma.proyects.komonbe.features.auth.data.datasources.local.SessionLocalDataSource
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
@@ -32,11 +34,16 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideGson(): Gson = GsonBuilder().create()
+    fun provideJson(): Json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        coerceInputValues = true
+        isLenient = true
+    }
 
     @Provides
     @Singleton
-    fun provideApiErrorParser(gson: Gson): ApiErrorParser = ApiErrorParser(gson)
+    fun provideApiErrorParser(json: Json): ApiErrorParser = ApiErrorParser(json)
 
     @Provides
     @Singleton
@@ -44,8 +51,14 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideAuthInterceptor(tokenProvider: TokenProvider): AuthInterceptor =
-        AuthInterceptor(tokenProvider)
+    fun provideSessionExpiryHandler(impl: DefaultSessionExpiryHandler): SessionExpiryHandler = impl
+
+    @Provides
+    @Singleton
+    fun provideAuthInterceptor(
+        tokenProvider: TokenProvider,
+        sessionExpiryHandler: SessionExpiryHandler,
+    ): AuthInterceptor = AuthInterceptor(tokenProvider, sessionExpiryHandler)
 
     @Provides
     @Singleton
@@ -76,10 +89,10 @@ object NetworkModule {
     fun provideKomonBeRetrofit(
         @ApiBaseUrl baseUrl: String,
         okHttpClient: OkHttpClient,
-        gson: Gson,
+        json: Json,
     ): Retrofit = Retrofit.Builder()
         .baseUrl(baseUrl)
         .client(okHttpClient)
-        .addConverterFactory(GsonConverterFactory.create(gson))
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
 }

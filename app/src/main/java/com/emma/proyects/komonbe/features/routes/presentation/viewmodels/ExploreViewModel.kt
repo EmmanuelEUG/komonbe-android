@@ -3,7 +3,7 @@ package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
-import com.emma.proyects.komonbe.features.auth.domain.repositories.AuthRepository
+import com.emma.proyects.komonbe.features.auth.domain.usecases.ObserveSessionUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -13,10 +13,10 @@ import javax.inject.Inject
 
 @HiltViewModel
 class ExploreViewModel @Inject constructor(
-    authRepository: AuthRepository,
+    observeSessionUseCase: ObserveSessionUseCase,
 ) : ViewModel() {
 
-    val userRole: StateFlow<UserRole?> = authRepository.observeSession()
+    val userRole: StateFlow<UserRole?> = observeSessionUseCase()
         .map { it?.user?.role }
         .stateIn(
             scope = viewModelScope,

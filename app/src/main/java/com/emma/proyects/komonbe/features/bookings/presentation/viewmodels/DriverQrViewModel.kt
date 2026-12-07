@@ -4,12 +4,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.emma.proyects.komonbe.core.di.DefaultDispatcher
-import com.emma.proyects.komonbe.core.firebase.FirebasePushManager
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.model.HapticFeedbackType
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.CheckPaymentStatusUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.CreateCodiOrderUseCase
-import com.emma.proyects.komonbe.features.bookings.domain.utils.QrCodeGenerator
 import com.emma.proyects.komonbe.features.bookings.presentation.screens.DriverQrUIState
+import com.emma.proyects.komonbe.features.bookings.presentation.utils.QrBitmapRenderer
+import com.emma.proyects.komonbe.features.notifications.domain.usecases.ObservePushAlertsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
@@ -30,7 +32,8 @@ class DriverQrViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val createCodiOrderUseCase: CreateCodiOrderUseCase,
     private val checkPaymentStatusUseCase: CheckPaymentStatusUseCase,
-    private val firebasePushManager: FirebasePushManager,
+    private val observePushAlertsUseCase: ObservePushAlertsUseCase,
+    private val triggerHapticFeedbackUseCase: TriggerHapticFeedbackUseCase,
     @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -42,6 +45,7 @@ class DriverQrViewModel @Inject constructor(
     val uiState = _uiState.asStateFlow()
 
     private var countdownJob: Job? = null
+    private var autoPollJob: Job? = null
 
     init {
         loadCodiOrder()
@@ -50,7 +54,7 @@ class DriverQrViewModel @Inject constructor(
 
     private fun observePaymentPush() {
         viewModelScope.launch {
-            firebasePushManager.inAppNotifications.collect { notif ->
+            observePushAlertsUseCase().collect { notif ->
                 if (notif.bookingId == null || notif.bookingId == bookingId) {
                     if (notif.eventType.contains("PAID", ignoreCase = true) ||
                         notif.eventType.contains("CODI", ignoreCase = true)
@@ -79,7 +83,7 @@ class DriverQrViewModel @Inject constructor(
             result.fold(
                 onSuccess = { order ->
                     val bitmap = withContext(defaultDispatcher) {
-                        QrCodeGenerator.generateBitmap(order.qrPayload, sizePx = 520)
+                        QrBitmapRenderer.generateBitmap(order.qrPayload, sizePx = 520)
                     }
                     val alreadyPaid = order.status == BookingStatus.PAID
                     _uiState.update {
@@ -91,7 +95,10 @@ class DriverQrViewModel @Inject constructor(
                             error = null,
                         )
                     }
-                    startCountdown(order.expiresAt)
+                    if (!alreadyPaid) {
+                        startCountdown(order.expiresAt)
+                        startSilentPaymentPolling()
+                    }
                 },
                 onFailure = { throwable ->
                     _uiState.update {
@@ -114,12 +121,18 @@ class DriverQrViewModel @Inject constructor(
                 result.fold(
                     onSuccess = { paymentStatus ->
                         val paid = paymentStatus.status == BookingStatus.PAID
+                        if (paid && !state.isPaid) {
+                            autoPollJob?.cancel()
+                            viewModelScope.launch {
+                                triggerHapticFeedbackUseCase(HapticFeedbackType.PAYMENT_CONFIRMED)
+                            }
+                        }
                         state.copy(
                             isVerifyingPayment = false,
                             isPaid = paid,
                             paidAtLabel = paymentStatus.paidAt,
                             error = if (!paid) {
-                                "Cobro aún pendiente (${paymentStatus.status.label}). Pide al pasajero completar en su app CoDi."
+                                "Cobro aún pendiente (${paymentStatus.status.label}). Pide al pasajero escanear este QR CoDi."
                             } else {
                                 null
                             },
@@ -132,6 +145,32 @@ class DriverQrViewModel @Inject constructor(
                         )
                     },
                 )
+            }
+        }
+    }
+
+    private fun startSilentPaymentPolling() {
+        autoPollJob?.cancel()
+        autoPollJob = viewModelScope.launch {
+            // Limite acotado (~5 min) para no mantener corrutinas indefinidas ni colgar runTest.
+            repeat(120) {
+                if (!isActive || _uiState.value.isPaid) return@launch
+                delay(2_500L)
+                if (!isActive || _uiState.value.isPaid) return@launch
+                checkPaymentStatusUseCase(bookingId).onSuccess { statusResult ->
+                    if (statusResult.status == BookingStatus.PAID) {
+                        triggerHapticFeedbackUseCase(HapticFeedbackType.PAYMENT_CONFIRMED)
+                        _uiState.update {
+                            it.copy(
+                                isPaid = true,
+                                paidAtLabel = statusResult.paidAt,
+                                isVerifyingPayment = false,
+                                error = null,
+                            )
+                        }
+                        return@launch
+                    }
+                }
             }
         }
     }
@@ -157,6 +196,7 @@ class DriverQrViewModel @Inject constructor(
 
     override fun onCleared() {
         countdownJob?.cancel()
+        autoPollJob?.cancel()
         super.onCleared()
     }
 }

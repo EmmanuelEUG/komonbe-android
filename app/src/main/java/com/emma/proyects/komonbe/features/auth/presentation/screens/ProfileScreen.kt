@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,6 +97,7 @@ fun ProfileScreen(
     onLoggedOut: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToTrips: (() -> Unit)? = null,
+    onNavigateToContact: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -124,6 +126,7 @@ fun ProfileScreen(
                 viewModel.onTripHistoryClick()
             }
         },
+        onContactClick = onNavigateToContact,
         onDismissStatusMessage = viewModel::clearStatusMessage,
         onLogout = viewModel::logout,
         modifier = modifier,
@@ -144,6 +147,7 @@ fun ProfileContent(
     onSaveVehicle: () -> Unit,
     onPushToggle: (Boolean) -> Unit,
     onTripHistoryClick: () -> Unit,
+    onContactClick: () -> Unit = {},
     onDismissStatusMessage: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
@@ -209,6 +213,7 @@ fun ProfileContent(
                 AccountActionsCard(
                     isLoading = uiState.isLoading,
                     onTripHistoryClick = onTripHistoryClick,
+                    onContactClick = onContactClick,
                     onLogoutClick = onLogout,
                 )
 
@@ -639,7 +644,7 @@ private fun PreferencesAndCodiCard(
                         color = ObsidianInk,
                     )
                     Text(
-                        text = "Avisos en vivo (WebSocket + Push) de abordajes y pagos",
+                        text = "Avisos Push FCM en tiempo real de abordajes y pagos CoDi",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MountainSlate,
                     )
@@ -699,6 +704,7 @@ private fun PreferencesAndCodiCard(
 private fun AccountActionsCard(
     isLoading: Boolean,
     onTripHistoryClick: () -> Unit,
+    onContactClick: () -> Unit,
     onLogoutClick: () -> Unit,
 ) {
     ProfileCardContainer {
@@ -720,6 +726,40 @@ private fun AccountActionsCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = "Historial de viajes y comprobantes",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = ObsidianInk,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MountainSlate,
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = LightThreadOutline.copy(alpha = 0.7f),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .clickable(role = Role.Button, onClick = onContactClick)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SupportAgent,
+                    contentDescription = null,
+                    tint = QuetzalTurquoise,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Contáctame y Soporte",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = ObsidianInk,

@@ -15,10 +15,13 @@ import com.emma.proyects.komonbe.MainActivity
 import com.emma.proyects.komonbe.R
 
 /**
- * Manages the KomonBe local notification channel and dispatches system tray alerts when FCM push arrives.
+ * Manages the KomonBe local notification channel and dispatches system tray alerts with deep-link extras.
  */
 object KomonBeNotificationChannel {
     const val CHANNEL_ID = "komonbe_trips_channel"
+    const val EXTRA_EVENT_TYPE = "komonbe_event_type"
+    const val EXTRA_ROUTE_ID = "komonbe_route_id"
+    const val EXTRA_BOOKING_ID = "komonbe_booking_id"
     private const val CHANNEL_NAME = "Alertas de viaje KomonBe"
     private const val CHANNEL_DESCRIPTION = "Notificaciones de reservas, inicio de trayecto y pagos CoDi"
 
@@ -40,6 +43,9 @@ object KomonBeNotificationChannel {
         title: String,
         body: String,
         notificationId: Int = System.currentTimeMillis().toInt(),
+        eventType: String = "",
+        routeId: Int? = null,
+        bookingId: Int? = null,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -52,7 +58,10 @@ object KomonBeNotificationChannel {
         create(context)
 
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_EVENT_TYPE, eventType)
+            routeId?.let { putExtra(EXTRA_ROUTE_ID, it) }
+            bookingId?.let { putExtra(EXTRA_BOOKING_ID, it) }
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

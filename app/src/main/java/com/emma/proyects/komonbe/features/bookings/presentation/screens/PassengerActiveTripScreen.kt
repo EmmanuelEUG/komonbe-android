@@ -25,9 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
@@ -55,6 +57,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.model.ScannedCodiQr
 import com.emma.proyects.komonbe.features.auth.domain.entities.computeInitials
 import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErrorBanner
 import com.emma.proyects.komonbe.features.auth.presentation.components.KomonBePrimaryButton
@@ -64,6 +67,7 @@ import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPa
 import com.emma.proyects.komonbe.features.auth.presentation.components.TzotzilPatternStyle
 import com.emma.proyects.komonbe.features.bookings.domain.entities.Booking
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
+import com.emma.proyects.komonbe.features.bookings.presentation.components.CodiQrScannerSheet
 import com.emma.proyects.komonbe.features.bookings.presentation.viewmodels.PassengerTripsViewModel
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
@@ -100,11 +104,25 @@ fun PassengerActiveTripScreen(
         uiState = uiState,
         onRefreshClick = viewModel::refreshBookings,
         onSelectBooking = viewModel::selectBooking,
+        onOpenQrScanner = viewModel::openQrScanner,
         onCancelBooking = viewModel::cancelActiveBooking,
         onDismissStatus = viewModel::dismissStatusMessage,
         onNavigateToExplore = onNavigateToExplore,
         modifier = modifier,
     )
+
+    if (uiState.isQrScannerOpen) {
+        val amount = uiState.activeBooking?.amount ?: 0.0
+        CodiQrScannerSheet(
+            expectedAmountMxn = amount,
+            hasCameraHardware = uiState.hasCameraHardware,
+            isPaying = uiState.isPayingQr,
+            error = uiState.qrPayError,
+            onDecodeCameraFrame = viewModel::decodeCameraQrFrame,
+            onSubmitScannedPayload = viewModel::submitQrPayment,
+            onDismiss = viewModel::dismissQrScanner,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -113,6 +131,7 @@ fun PassengerActiveTripContent(
     uiState: PassengerTripsUIState,
     onRefreshClick: () -> Unit,
     onSelectBooking: (Int) -> Unit,
+    onOpenQrScanner: () -> Unit = {},
     onCancelBooking: () -> Unit,
     onDismissStatus: () -> Unit,
     onNavigateToExplore: () -> Unit,
@@ -371,11 +390,66 @@ fun PassengerActiveTripContent(
                             }
                         }
 
+                        if (uiState.isOfflineMode) {
+                            Surface(
+                                color = IndigoMayaLight,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CloudOff,
+                                        contentDescription = null,
+                                        tint = IndigoMaya,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Sin conexión · Mostrando reservas guardadas en caché Room",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = IndigoMaya,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+
                         uiState.statusMessage?.let { msg ->
                             KomonBeSuccessBanner(message = msg, onDismiss = onDismissStatus)
                         }
                         uiState.error?.let { err ->
                             InlineErrorBanner(message = err)
+                        }
+
+                        if (booking.status == BookingStatus.RESERVED ||
+                            booking.status == BookingStatus.PENDING_PAYMENT
+                        ) {
+                            Button(
+                                onClick = onOpenQrScanner,
+                                enabled = !uiState.isPayingQr && !uiState.isOfflineMode,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = QuetzalTurquoise,
+                                    contentColor = Color.White,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.QrCodeScanner,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Pagar CoDi (Escanear QR del conductor)",
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
 
                         Row(

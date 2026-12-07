@@ -1,5 +1,8 @@
 package com.emma.proyects.komonbe.features.routes.data.datasources.remote.models
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 data class RoutePreviewRequestDto(
     val originLat: Double,
     val originLng: Double,
@@ -7,6 +10,7 @@ data class RoutePreviewRequestDto(
     val destinationLng: Double,
 )
 
+@Serializable
 data class RoutePreviewResponseDto(
     val encodedPolyline: String = "",
     val distanceMeters: Int = 0,
@@ -17,6 +21,7 @@ data class RoutePreviewResponseDto(
     val totalSeatPrice: Double = 0.0,
 )
 
+@Serializable
 data class CreateRouteRequestDto(
     val originName: String,
     val destinationName: String,
@@ -28,6 +33,7 @@ data class CreateRouteRequestDto(
     val availableSeats: Int,
 )
 
+@Serializable
 data class TripRouteResponseDto(
     val id: Int = 0,
     val driverId: Int = 0,
@@ -48,6 +54,7 @@ data class TripRouteResponseDto(
     val status: String = "ACTIVE",
 )
 
+@Serializable
 data class DriverPassengerBookingDto(
     val bookingId: Int = 0,
     val passengerName: String = "",
@@ -63,15 +70,18 @@ data class DriverPassengerBookingDto(
     val status: String = "RESERVED",
 )
 
+@Serializable
 data class DriverRouteWithBookingsDto(
     val route: TripRouteResponseDto = TripRouteResponseDto(),
     val passengers: List<DriverPassengerBookingDto> = emptyList(),
 )
 
+@Serializable
 data class UpdateRouteStatusRequestDto(
     val status: String,
 )
 
+@Serializable
 data class RouteSearchResultDto(
     val routeId: Int = 0,
     val driverName: String = "",

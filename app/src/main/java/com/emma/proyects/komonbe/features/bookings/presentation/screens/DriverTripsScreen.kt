@@ -1,9 +1,8 @@
 package com.emma.proyects.komonbe.features.bookings.presentation.screens
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import com.emma.proyects.komonbe.core.permissions.rememberLocationPermissionRequester
+import com.emma.proyects.komonbe.features.auth.domain.entities.computeInitials
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -108,16 +107,13 @@ fun DriverTripsScreen(
     viewModel: DriverTripsViewModel = hiltViewModel(),
 ) {
     val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { _ ->
+    val requestLocationPermission = rememberLocationPermissionRequester {
         viewModel.refreshRoutes()
     }
 
     LaunchedEffect(uiState.activeRouteEntry?.route?.status) {
         if (uiState.activeRouteEntry?.route?.status == RouteStatus.IN_PROGRESS) {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            requestLocationPermission()
         }
     }
 
@@ -126,7 +122,7 @@ fun DriverTripsScreen(
         onRefresh = viewModel::refreshRoutes,
         onSelectRoute = viewModel::selectRoute,
         onStartTrip = {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            requestLocationPermission()
             viewModel.startTrip()
         },
         onCompleteTrip = viewModel::completeTrip,

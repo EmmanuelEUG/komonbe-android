@@ -1,14 +1,17 @@
 package com.emma.proyects.komonbe.features.bookings.presentation.viewmodels
 
 import androidx.lifecycle.SavedStateHandle
-import com.emma.proyects.komonbe.core.firebase.FirebasePushManager
-import com.emma.proyects.komonbe.core.firebase.InAppPushNotification
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.HapticRepository
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
 import com.emma.proyects.komonbe.features.bookings.domain.entities.CodiOrder
 import com.emma.proyects.komonbe.features.bookings.domain.entities.PaymentStatusResult
 import com.emma.proyects.komonbe.features.bookings.domain.repositories.BookingsRepository
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.CheckPaymentStatusUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.CreateCodiOrderUseCase
+import com.emma.proyects.komonbe.features.notifications.domain.entities.PushAlert
+import com.emma.proyects.komonbe.features.notifications.domain.repositories.PushRepository
+import com.emma.proyects.komonbe.features.notifications.domain.usecases.ObservePushAlertsUseCase
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -16,8 +19,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -32,7 +37,8 @@ class DriverQrViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private lateinit var bookingsRepository: BookingsRepository
-    private lateinit var firebasePushManager: FirebasePushManager
+    private lateinit var pushRepository: PushRepository
+    private lateinit var hapticRepository: HapticRepository
 
     private val sampleOrder = CodiOrder(
         bookingId = 45,
@@ -53,8 +59,12 @@ class DriverQrViewModelTest {
     fun setup() {
         Dispatchers.setMain(dispatcher)
         bookingsRepository = mockk()
-        firebasePushManager = mockk {
-            every { inAppNotifications } returns MutableSharedFlow<InAppPushNotification>()
+        pushRepository = mockk {
+            every { observeInAppAlerts() } returns MutableSharedFlow<PushAlert>()
+        }
+        hapticRepository = mockk {
+            every { isHapticAvailable() } returns false
+            coEvery { playFeedback(any()) } returns Result.success(Unit)
         }
     }
 
@@ -67,7 +77,8 @@ class DriverQrViewModelTest {
         savedStateHandle = SavedStateHandle(mapOf("bookingId" to 45)),
         createCodiOrderUseCase = CreateCodiOrderUseCase(bookingsRepository),
         checkPaymentStatusUseCase = CheckPaymentStatusUseCase(bookingsRepository),
-        firebasePushManager = firebasePushManager,
+        observePushAlertsUseCase = ObservePushAlertsUseCase(pushRepository),
+        triggerHapticFeedbackUseCase = TriggerHapticFeedbackUseCase(hapticRepository),
         defaultDispatcher = dispatcher,
     )
 
@@ -80,19 +91,39 @@ class DriverQrViewModelTest {
         )
 
         val vm = createViewModel()
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals("KMB-94821", vm.uiState.value.order?.codiReference)
         assertFalse(vm.uiState.value.isPaid)
 
         vm.confirmPaymentStatus()
-        advanceUntilIdle()
+        runCurrent()
         assertFalse(vm.uiState.value.isPaid)
         assertTrue(vm.uiState.value.error.orEmpty().contains("Cobro aún pendiente"))
 
         vm.confirmPaymentStatus()
-        advanceUntilIdle()
+        runCurrent()
         assertTrue(vm.uiState.value.isPaid)
         assertEquals("2026-12-03T13:10:00Z", vm.uiState.value.paidAtLabel)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `silent background polling settles PAID automatically without tapping manual button`() = runTest(dispatcher) {
+        coEvery { bookingsRepository.createCodiOrder(45) } returns Result.success(sampleOrder)
+        coEvery { bookingsRepository.checkPaymentStatus(45) } returns Result.success(
+            PaymentStatusResult(45, "KMB-94821", BookingStatus.PAID, "2026-12-06T15:30:00Z"),
+        )
+
+        val vm = createViewModel()
+        runCurrent()
+        assertFalse(vm.uiState.value.isPaid)
+
+        advanceTimeBy(2_600L)
+        runCurrent()
+
+        assertTrue(vm.uiState.value.isPaid)
+        assertEquals("2026-12-06T15:30:00Z", vm.uiState.value.paidAtLabel)
+        advanceUntilIdle()
     }
 }

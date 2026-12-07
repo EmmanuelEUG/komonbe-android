@@ -2,16 +2,19 @@ package com.emma.proyects.komonbe.features.bookings.presentation.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.emma.proyects.komonbe.core.firebase.FirebasePushManager
-import com.emma.proyects.komonbe.core.firebase.LiveDriverLocation
-import com.emma.proyects.komonbe.core.firebase.LiveGpsRepository
-import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.model.HapticFeedbackType
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.features.bookings.presentation.screens.DriverTripsUIState
+import com.emma.proyects.komonbe.features.notifications.domain.usecases.ObservePushAlertsUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverPassengerBooking
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverRouteWithBookings
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
+import com.emma.proyects.komonbe.features.routes.domain.entities.LiveRouteLocation
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
 import com.emma.proyects.komonbe.features.routes.domain.usecases.GetDriverRoutesUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.LiveDriverGpsUseCase
 import com.emma.proyects.komonbe.features.routes.domain.usecases.UpdateRouteStatusUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -25,9 +28,11 @@ import javax.inject.Inject
 class DriverTripsViewModel @Inject constructor(
     private val getDriverRoutesUseCase: GetDriverRoutesUseCase,
     private val updateRouteStatusUseCase: UpdateRouteStatusUseCase,
-    private val deviceLocationHelper: DeviceLocationHelper,
-    private val liveGpsRepository: LiveGpsRepository,
-    private val firebasePushManager: FirebasePushManager,
+    private val getLastKnownGpsUseCase: GetLastKnownGpsUseCase,
+    private val observeGpsLocationUseCase: ObserveGpsLocationUseCase,
+    private val liveDriverGpsUseCase: LiveDriverGpsUseCase,
+    private val observePushAlertsUseCase: ObservePushAlertsUseCase,
+    private val triggerHapticFeedbackUseCase: TriggerHapticFeedbackUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DriverTripsUIState(isLoading = true))
@@ -43,7 +48,7 @@ class DriverTripsViewModel @Inject constructor(
 
     private fun observePushUpdates() {
         viewModelScope.launch {
-            firebasePushManager.inAppNotifications.collect { notif ->
+            observePushAlertsUseCase().collect { notif ->
                 _uiState.update { it.copy(statusMessage = "${notif.title}: ${notif.body}") }
                 refreshRoutes()
             }
@@ -110,6 +115,7 @@ class DriverTripsViewModel @Inject constructor(
             val result = updateRouteStatusUseCase(route.id, RouteStatus.IN_PROGRESS)
             result.fold(
                 onSuccess = {
+                    viewModelScope.launch { triggerHapticFeedbackUseCase(HapticFeedbackType.TRIP_STARTED) }
                     _uiState.update {
                         it.copy(
                             isUpdatingStatus = false,
@@ -140,6 +146,7 @@ class DriverTripsViewModel @Inject constructor(
             val result = updateRouteStatusUseCase(route.id, RouteStatus.COMPLETED)
             result.fold(
                 onSuccess = {
+                    viewModelScope.launch { triggerHapticFeedbackUseCase(HapticFeedbackType.PAYMENT_CONFIRMED) }
                     _uiState.update {
                         it.copy(
                             isUpdatingStatus = false,
@@ -180,15 +187,15 @@ class DriverTripsViewModel @Inject constructor(
         streamingRouteId = route.id
 
         gpsBroadcastJob = viewModelScope.launch {
-            val initialSample = deviceLocationHelper.getLastKnownSample()
+            val initialSample = getLastKnownGpsUseCase()
             val seedPoint: LatLngPoint = initialSample?.point
                 ?: route.routePath.firstOrNull()
                 ?: LatLngPoint(16.7530, -93.1157)
             val seedSpeed = initialSample?.speedKmh ?: 0.0
 
             _uiState.update { it.copy(liveDriverPoint = seedPoint, liveSpeedKmh = seedSpeed) }
-            liveGpsRepository.publishDriverLocation(
-                LiveDriverLocation(
+            liveDriverGpsUseCase.publish(
+                LiveRouteLocation(
                     routeId = route.id,
                     driverId = route.driverId,
                     lat = seedPoint.lat,
@@ -199,15 +206,15 @@ class DriverTripsViewModel @Inject constructor(
                 ),
             )
 
-            deviceLocationHelper.observeGpsSamples().collect { sample ->
+            observeGpsLocationUseCase().collect { sample ->
                 _uiState.update {
                     it.copy(
                         liveDriverPoint = sample.point,
                         liveSpeedKmh = sample.speedKmh,
                     )
                 }
-                liveGpsRepository.publishDriverLocation(
-                    LiveDriverLocation(
+                liveDriverGpsUseCase.publish(
+                    LiveRouteLocation(
                         routeId = route.id,
                         driverId = route.driverId,
                         lat = sample.point.lat,
@@ -228,7 +235,7 @@ class DriverTripsViewModel @Inject constructor(
         _uiState.update { it.copy(liveDriverPoint = null, liveSpeedKmh = 0.0) }
         if (clearRouteId != null) {
             viewModelScope.launch {
-                liveGpsRepository.clearRouteLocation(clearRouteId)
+                liveDriverGpsUseCase.clear(clearRouteId)
             }
         }
     }

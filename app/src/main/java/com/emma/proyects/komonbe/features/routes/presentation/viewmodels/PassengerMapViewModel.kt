@@ -2,7 +2,9 @@ package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.model.HapticFeedbackType
+import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.entities.CreateBookingParams
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.ReserveSeatUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
@@ -29,7 +31,8 @@ import javax.inject.Inject
 class PassengerMapViewModel @Inject constructor(
     private val searchRoutesUseCase: SearchRoutesUseCase,
     private val reserveSeatUseCase: ReserveSeatUseCase,
-    private val deviceLocationHelper: DeviceLocationHelper,
+    private val getLastKnownGpsUseCase: GetLastKnownGpsUseCase,
+    private val triggerHapticFeedbackUseCase: TriggerHapticFeedbackUseCase,
 ) : ViewModel() {
 
     private val initialTargetTime = LocalTime.now().plusHours(2)
@@ -133,7 +136,7 @@ class PassengerMapViewModel @Inject constructor(
     }
 
     fun onCenterMapClick() {
-        val sample = deviceLocationHelper.getLastKnownSample()
+        val sample = getLastKnownGpsUseCase()
         if (sample != null && _uiState.value.activePointTarget == MapPointTarget.ORIGIN) {
             _uiState.update {
                 it.copy(
@@ -208,6 +211,9 @@ class PassengerMapViewModel @Inject constructor(
             _uiState.update { state ->
                 result.fold(
                     onSuccess = { booking ->
+                        viewModelScope.launch {
+                            triggerHapticFeedbackUseCase(HapticFeedbackType.BOOKING_RESERVED)
+                        }
                         state.copy(
                             isReserving = false,
                             detailMatch = null,

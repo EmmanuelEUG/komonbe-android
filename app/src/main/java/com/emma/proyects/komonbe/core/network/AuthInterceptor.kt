@@ -5,16 +5,24 @@ import okhttp3.Response
 
 class AuthInterceptor(
     private val tokenProvider: TokenProvider,
+    private val sessionExpiryHandler: SessionExpiryHandler? = null,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
         val token = tokenProvider.currentToken()
-        if (token.isNullOrBlank() || original.header("Authorization") != null) {
-            return chain.proceed(original)
+        val hasExistingAuth = original.header("Authorization") != null
+        val sendAuthHeader = !token.isNullOrBlank() && !hasExistingAuth
+        val authenticated = if (sendAuthHeader) {
+            original.newBuilder()
+                .header("Authorization", "Bearer $token")
+                .build()
+        } else {
+            original
         }
-        val authenticated = original.newBuilder()
-            .header("Authorization", "Bearer $token")
-            .build()
-        return chain.proceed(authenticated)
+        val response = chain.proceed(authenticated)
+        if (response.code == 401 && (sendAuthHeader || hasExistingAuth)) {
+            sessionExpiryHandler?.notifySessionExpired()
+        }
+        return response
     }
 }

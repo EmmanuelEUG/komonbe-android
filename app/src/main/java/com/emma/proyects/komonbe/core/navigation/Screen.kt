@@ -44,6 +44,11 @@ sealed class Screen(
         icon = Icons.Outlined.Person,
     )
 
+    data object Contact : Screen(
+        route = "contact",
+        title = "Contáctame",
+    )
+
     data object DriverQr : Screen(
         route = "driver_qr/{bookingId}",
         title = "Cobro CoDi",

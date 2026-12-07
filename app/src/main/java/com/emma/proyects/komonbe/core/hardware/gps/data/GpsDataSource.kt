@@ -1,4 +1,4 @@
-package com.emma.proyects.komonbe.core.location
+package com.emma.proyects.komonbe.core.hardware.gps.data
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -10,7 +10,6 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import androidx.core.content.ContextCompat
-import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -18,20 +17,18 @@ import kotlinx.coroutines.flow.callbackFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class DeviceGpsSample(
-    val point: LatLngPoint,
-    val speedKmh: Double,
-    val headingDeg: Double,
-)
-
 /**
- * Lightweight Android LocationManager wrapper providing last known GPS fixes and live updates
- * when location permissions are granted, without requiring proprietary Play Services FusedLocation.
+ * Raw Android LocationManager hardware DataSource wrapping continuous GPS callbacks via callbackFlow + awaitClose.
  */
 @Singleton
-class DeviceLocationHelper @Inject constructor(
+class GpsDataSource @Inject constructor(
     @param:ApplicationContext private val context: Context,
+    private val locationManager: LocationManager?,
 ) {
+    fun hasGpsFeature(): Boolean =
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS) ||
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION)
+
     fun hasLocationPermission(): Boolean {
         val fine = ContextCompat.checkSelfPermission(
             context,
@@ -45,41 +42,39 @@ class DeviceLocationHelper @Inject constructor(
     }
 
     @SuppressLint("MissingPermission")
-    fun getLastKnownSample(): DeviceGpsSample? {
+    fun getLastKnownLocation(): Location? {
         if (!hasLocationPermission()) return null
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val manager = locationManager ?: return null
         val providers = listOf(
             LocationManager.GPS_PROVIDER,
             LocationManager.NETWORK_PROVIDER,
             LocationManager.PASSIVE_PROVIDER,
         )
-        val bestLocation = providers.mapNotNull { provider ->
+        return providers.mapNotNull { provider ->
             runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
         }.maxByOrNull { it.time }
-
-        return bestLocation?.toSample()
     }
 
     @SuppressLint("MissingPermission")
-    fun observeGpsSamples(
-        minTimeMs: Long = 3500L,
+    fun getLocationStream(
+        minTimeMs: Long = 3_500L,
         minDistanceMeters: Float = 5f,
-    ): Flow<DeviceGpsSample> = callbackFlow {
+    ): Flow<Location> = callbackFlow {
         if (!hasLocationPermission()) {
-            close()
+            close(SecurityException("Permisos de ubicación no concedidos"))
             return@callbackFlow
         }
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val manager = locationManager
         if (manager == null) {
-            close()
+            close(IllegalStateException("Servicio LocationManager no disponible"))
             return@callbackFlow
         }
 
-        getLastKnownSample()?.let { trySend(it) }
+        getLastKnownLocation()?.let { trySend(it) }
 
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                trySend(location.toSample())
+                trySend(location)
             }
 
             @Deprecated("Deprecated in Android API")
@@ -95,7 +90,7 @@ class DeviceLocationHelper @Inject constructor(
         }
 
         if (activeProvider != null) {
-            runCatching {
+            try {
                 manager.requestLocationUpdates(
                     activeProvider,
                     minTimeMs,
@@ -103,6 +98,9 @@ class DeviceLocationHelper @Inject constructor(
                     listener,
                     Looper.getMainLooper(),
                 )
+            } catch (sec: SecurityException) {
+                close(sec)
+                return@callbackFlow
             }
         }
 
@@ -110,10 +108,4 @@ class DeviceLocationHelper @Inject constructor(
             runCatching { manager.removeUpdates(listener) }
         }
     }
-
-    private fun Location.toSample(): DeviceGpsSample = DeviceGpsSample(
-        point = LatLngPoint(lat = latitude, lng = longitude),
-        speedKmh = speed.coerceAtLeast(0f) * 3.6,
-        headingDeg = if (hasBearing()) bearing.toDouble() else 0.0,
-    )
 }

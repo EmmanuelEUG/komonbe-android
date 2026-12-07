@@ -1,9 +1,8 @@
 package com.emma.proyects.komonbe.features.routes.presentation.screens
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import com.emma.proyects.komonbe.core.permissions.rememberLocationPermissionRequester
+import com.emma.proyects.komonbe.features.auth.presentation.components.InlineErrorBanner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -104,13 +103,8 @@ fun DriverMapScreen(
     viewModel: DriverMapViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            viewModel.onCenterMapOnGps()
-        }
+    val requestLocationPermission = rememberLocationPermissionRequester {
+        viewModel.onCenterMapOnGps()
     }
 
     LaunchedEffect(uiState.publishedRoute?.id) {
@@ -126,10 +120,7 @@ fun DriverMapScreen(
         onMapTap = viewModel::onMapTapped,
         onSelectPreset = viewModel::selectPreset,
         onSwapPoints = viewModel::swapOriginAndDestination,
-        onCenterGpsClick = {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-            viewModel.onCenterMapOnGps()
-        },
+        onCenterGpsClick = { requestLocationPermission() },
         onDepartureTimeSelected = viewModel::onDepartureTimeSelected,
         onSeatsSelected = viewModel::onSeatsSelected,
         onPublishClick = viewModel::publishRoute,

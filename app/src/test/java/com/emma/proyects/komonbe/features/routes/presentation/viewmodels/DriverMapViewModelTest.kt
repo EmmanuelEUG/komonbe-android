@@ -1,11 +1,13 @@
 package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 
-import com.emma.proyects.komonbe.core.location.DeviceLocationHelper
+import com.emma.proyects.komonbe.core.hardware.gps.domain.GpsRepository
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
 import com.emma.proyects.komonbe.features.auth.domain.entities.AuthSession
 import com.emma.proyects.komonbe.features.auth.domain.entities.User
 import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
 import com.emma.proyects.komonbe.features.auth.domain.entities.Vehicle
 import com.emma.proyects.komonbe.features.auth.domain.repositories.AuthRepository
+import com.emma.proyects.komonbe.features.auth.domain.usecases.ObserveSessionUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
 import com.emma.proyects.komonbe.features.routes.domain.entities.RoutePreview
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
@@ -21,6 +23,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -38,7 +41,7 @@ class DriverMapViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var routesRepository: RoutesRepository
     private lateinit var authRepository: AuthRepository
-    private lateinit var deviceLocationHelper: DeviceLocationHelper
+    private lateinit var gpsRepository: GpsRepository
 
     private val samplePreview = RoutePreview(
         encodedPolyline = "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
@@ -77,11 +80,12 @@ class DriverMapViewModelTest {
         Dispatchers.setMain(dispatcher)
         routesRepository = mockk()
         authRepository = mockk()
-        deviceLocationHelper = mockk {
-            every { getLastKnownSample() } returns null
+        gpsRepository = mockk {
+            every { getLastKnownLocation() } returns null
+            every { hasLocationPermission() } returns false
         }
 
-        coEvery { authRepository.getSavedSession() } returns AuthSession(
+        val session = AuthSession(
             accessToken = "jwt",
             expiresInSeconds = 3600L,
             user = User(
@@ -92,6 +96,7 @@ class DriverMapViewModelTest {
                 vehicle = Vehicle(1, "Nissan", "Versa", "DSK-123-A", 3),
             ),
         )
+        every { authRepository.observeSession() } returns flowOf(session)
         coEvery { routesRepository.getDriverActiveRoutes() } returns Result.success(emptyList())
         coEvery { routesRepository.previewRoute(any()) } returns Result.success(samplePreview)
     }
@@ -105,8 +110,8 @@ class DriverMapViewModelTest {
         previewRouteUseCase = PreviewRouteUseCase(routesRepository),
         publishRouteUseCase = PublishRouteUseCase(routesRepository),
         getDriverRoutesUseCase = GetDriverRoutesUseCase(routesRepository),
-        authRepository = authRepository,
-        deviceLocationHelper = deviceLocationHelper,
+        observeSessionUseCase = ObserveSessionUseCase(authRepository),
+        getLastKnownGpsUseCase = GetLastKnownGpsUseCase(gpsRepository),
     )
 
     @Test

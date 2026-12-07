@@ -61,3 +61,14 @@ data class PaymentStatusResult(
     val status: BookingStatus,
     val paidAt: String?,
 )
+
+data class PaymentConfirmation(
+    val bookingId: Int,
+    val routeId: Int,
+    val status: BookingStatus,
+    val paidAt: String?,
+    val passengerName: String,
+    val amountPaid: Double,
+    val driverNotified: Boolean,
+    val passengerNotified: Boolean,
+)

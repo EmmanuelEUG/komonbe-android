@@ -1,5 +1,7 @@
 package com.emma.proyects.komonbe.features.auth.data.repositories
 
+import com.emma.proyects.komonbe.core.database.dao.BookingDao
+import com.emma.proyects.komonbe.core.database.dao.RouteDao
 import com.emma.proyects.komonbe.core.di.ApiBaseUrl
 import com.emma.proyects.komonbe.core.network.ApiErrorParser
 import com.emma.proyects.komonbe.core.network.executeApiCall
@@ -8,6 +10,7 @@ import com.emma.proyects.komonbe.features.auth.data.datasources.remote.api.AuthA
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.mapper.toDomain
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.mapper.toRequestDto
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.LoginRequestDto
+import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.RegisterDeviceRequestDto
 import com.emma.proyects.komonbe.features.auth.data.datasources.remote.models.UpdateFcmTokenRequestDto
 import com.emma.proyects.komonbe.features.auth.domain.entities.AuthSession
 import com.emma.proyects.komonbe.features.auth.domain.entities.RegisterParams
@@ -22,6 +25,8 @@ import javax.inject.Inject
 class AuthRepositoryImpl @Inject constructor(
     private val api: AuthApi,
     private val localDataSource: SessionLocalDataSource,
+    private val bookingDao: BookingDao,
+    private val routeDao: RouteDao,
     private val errorParser: ApiErrorParser,
     @param:ApiBaseUrl private val baseUrl: String,
 ) : AuthRepository {
@@ -64,18 +69,45 @@ class AuthRepositoryImpl @Inject constructor(
             updated
         }
 
+    override suspend fun registerDevice(deviceToken: String, deviceName: String): Result<Boolean> {
+        val cleanToken = deviceToken.trim()
+        if (cleanToken.isBlank()) return Result.success(false)
+        val deviceResult = executeApiCall(errorParser, baseUrl) {
+            api.registerDevice(
+                RegisterDeviceRequestDto(
+                    deviceToken = cleanToken,
+                    platform = "ANDROID",
+                    deviceName = deviceName,
+                ),
+            ).active
+        }
+        return if (deviceResult.isSuccess) {
+            localDataSource.setPushNotificationsEnabled(true)
+            deviceResult
+        } else {
+            // Backward compatibility with servers running pre-v1.1 /users/fcm-token only
+            updateFcmToken(cleanToken)
+        }
+    }
+
     override fun observeSession(): Flow<AuthSession?> = localDataSource.observeSession()
 
     override suspend fun getSavedSession(): AuthSession? = localDataSource.getSession()
 
     override suspend fun logout() {
         try {
-            api.updateFcmToken(UpdateFcmTokenRequestDto(fcmToken = null))
+            api.unregisterDevice()
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {
-            // Best-effort remote cleanup: offline or expired token must still clear local session.
+            runCatching { api.updateFcmToken(UpdateFcmTokenRequestDto(fcmToken = null)) }
         }
+        clearLocalSessionOnly()
+    }
+
+    override suspend fun clearLocalSessionOnly() {
         localDataSource.clearSession()
+        runCatching { bookingDao.clearAll() }
+        runCatching { routeDao.clearAll() }
     }
 }

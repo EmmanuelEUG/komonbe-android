@@ -1,6 +1,6 @@
 package com.emma.proyects.komonbe.core.network
 
-import com.google.gson.GsonBuilder
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,7 +9,7 @@ import java.net.SocketTimeoutException
 
 class ApiErrorParserTest {
 
-    private val parser = ApiErrorParser(GsonBuilder().create())
+    private val parser = ApiErrorParser(Json { ignoreUnknownKeys = true })
 
     @Test
     fun `parseHttpError extracts Ktor ErrorResponseDto code message and fieldErrors`() {
