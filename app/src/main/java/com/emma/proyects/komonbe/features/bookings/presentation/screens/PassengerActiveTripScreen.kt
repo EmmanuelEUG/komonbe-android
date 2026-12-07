@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -43,6 +42,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
@@ -96,6 +96,7 @@ import java.util.Locale
 fun PassengerActiveTripScreen(
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
     viewModel: PassengerTripsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -108,6 +109,7 @@ fun PassengerActiveTripScreen(
         onCancelBooking = viewModel::cancelActiveBooking,
         onDismissStatus = viewModel::dismissStatusMessage,
         onNavigateToExplore = onNavigateToExplore,
+        onNavigateToHistory = onNavigateToHistory,
         modifier = modifier,
     )
 
@@ -125,7 +127,7 @@ fun PassengerActiveTripScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PassengerActiveTripContent(
     uiState: PassengerTripsUIState,
@@ -136,8 +138,10 @@ fun PassengerActiveTripContent(
     onDismissStatus: () -> Unit,
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
 ) {
     val booking = uiState.activeBooking
+    val activeBookings = uiState.activeBookings
 
     if (booking == null) {
         TzotzilPatternBackground(
@@ -194,6 +198,23 @@ fun PassengerActiveTripContent(
                             ) {
                                 Text("Actualizar lista", color = IndigoMaya)
                             }
+                            TextButton(
+                                onClick = onNavigateToHistory,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = null,
+                                    tint = IndigoMaya,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Ver historial de viajes",
+                                    color = IndigoMaya,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }
@@ -202,7 +223,7 @@ fun PassengerActiveTripContent(
         return
     }
 
-    val route = uiState.activeRoute
+    val route = uiState.activeRoute?.takeIf { it.id == booking.routeId }
     val pickupPoint = booking.pickupPoint ?: route?.routePath?.firstOrNull() ?: LatLngPoint(16.7530, -93.1157)
     val dropoffPoint = booking.dropoffPoint ?: route?.routePath?.lastOrNull() ?: LatLngPoint(16.6214, -93.0992)
     val sheetState = rememberStandardBottomSheetState(
@@ -244,12 +265,12 @@ fun PassengerActiveTripContent(
                                 .background(LightThreadOutline),
                         )
 
-                        if (uiState.bookings.size > 1) {
+                        if (activeBookings.size > 1) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 contentPadding = PaddingValues(vertical = 2.dp),
                             ) {
-                                items(uiState.bookings, key = { it.bookingId }) { item ->
+                                items(activeBookings, key = { it.bookingId }) { item ->
                                     val selected = item.bookingId == booking.bookingId
                                     Surface(
                                         color = if (selected) IndigoMayaLight else HighlandMist,
@@ -331,29 +352,12 @@ fun PassengerActiveTripContent(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = "Sub-trayecto: ${RouteFormatters.formatKm(booking.subDistanceKm)}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = ObsidianInk,
-                                    )
-                                    Surface(
-                                        color = JadeLight,
-                                        shape = RoundedCornerShape(50),
-                                    ) {
-                                        Text(
-                                            text = "0% comisión CoDi",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = OnJadeContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = "Sub-trayecto: ${RouteFormatters.formatKm(booking.subDistanceKm)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ObsidianInk,
+                                )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -583,6 +587,22 @@ fun PassengerActiveTripContent(
                             color = MountainSlate,
                         )
                     }
+
+                    IconButton(
+                        onClick = onNavigateToHistory,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(IndigoMayaLight),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.History,
+                            contentDescription = "Historial de viajes",
+                            tint = IndigoMaya,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     IconButton(
                         onClick = onRefreshClick,

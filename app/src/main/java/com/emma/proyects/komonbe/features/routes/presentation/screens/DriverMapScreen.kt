@@ -249,6 +249,17 @@ fun DriverMapContent(
                         }
                     }
 
+                    val originDisplayLabel = if (uiState.isResolvingOrigin) {
+                        "Buscando dirección..."
+                    } else {
+                        uiState.originLabel
+                    }
+                    val destinationDisplayLabel = if (uiState.isResolvingDestination) {
+                        "Buscando dirección..."
+                    } else {
+                        uiState.destinationLabel
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -257,7 +268,7 @@ fun DriverMapContent(
                         PointSelectorField(
                             pointTag = "Or",
                             dotColor = QuetzalTurquoise,
-                            label = "Origen: ${uiState.originLabel}",
+                            label = "Origen: $originDisplayLabel",
                             selected = uiState.activeDriverTarget == DriverPointTarget.Origin,
                             onClick = { onSelectDriverTarget(DriverPointTarget.Origin) },
                             modifier = Modifier.weight(1f),
@@ -276,6 +287,7 @@ fun DriverMapContent(
 
                     uiState.waypoints.forEachIndexed { index, wp ->
                         val isSelected = (uiState.activeDriverTarget as? DriverPointTarget.Waypoint)?.index == index
+                        val wpDisplay = if (wp.isResolving) "Buscando dirección..." else wp.label
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -284,7 +296,7 @@ fun DriverMapContent(
                             PointSelectorField(
                                 pointTag = wp.letter.toString(),
                                 dotColor = IndigoMaya,
-                                label = "Punto ${wp.letter}: ${wp.label}",
+                                label = "Punto ${wp.letter}: $wpDisplay",
                                 selected = isSelected,
                                 onClick = { onSelectDriverTarget(DriverPointTarget.Waypoint(index)) },
                                 modifier = Modifier.weight(1f),
@@ -305,7 +317,7 @@ fun DriverMapContent(
                     PointSelectorField(
                         pointTag = "Ds",
                         dotColor = AlertRed,
-                        label = "Destino: ${uiState.destinationLabel}",
+                        label = "Destino: $destinationDisplayLabel",
                         selected = uiState.activeDriverTarget == DriverPointTarget.Destination,
                         onClick = { onSelectDriverTarget(DriverPointTarget.Destination) },
                         modifier = Modifier.fillMaxWidth(),

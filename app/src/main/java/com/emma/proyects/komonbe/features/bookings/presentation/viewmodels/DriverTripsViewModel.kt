@@ -72,7 +72,9 @@ class DriverTripsViewModel @Inject constructor(
                         }.thenByDescending { it.route.id },
                     )
                     _uiState.update { state ->
-                        val activeVisible = ordered.filter { it.route.status != RouteStatus.CANCELLED }
+                        val activeVisible = ordered.filter {
+                            it.route.status != RouteStatus.CANCELLED && it.route.status != RouteStatus.COMPLETED
+                        }
                         val nextSelectedId = activeVisible.firstOrNull { it.route.id == state.selectedRouteId }?.route?.id
                             ?: activeVisible.firstOrNull { it.route.status == RouteStatus.IN_PROGRESS }?.route?.id
                             ?: activeVisible.firstOrNull()?.route?.id

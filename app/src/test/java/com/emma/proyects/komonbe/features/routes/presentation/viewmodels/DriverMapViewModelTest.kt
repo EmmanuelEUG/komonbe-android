@@ -4,6 +4,7 @@ import com.emma.proyects.komonbe.core.hardware.gps.domain.GpsRepository
 import com.emma.proyects.komonbe.core.hardware.gps.domain.model.GpsLocationModel
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ReverseGeocodeLocationUseCase
 import com.emma.proyects.komonbe.features.auth.domain.entities.AuthSession
 import com.emma.proyects.komonbe.features.auth.domain.entities.User
 import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
@@ -88,6 +89,7 @@ class DriverMapViewModelTest {
             every { getLastKnownLocation() } returns null
             every { hasLocationPermission() } returns false
             every { observeLocationStream(any(), any()) } returns emptyFlow()
+            coEvery { reverseGeocode(any()) } returns null
         }
 
         val session = AuthSession(
@@ -118,6 +120,7 @@ class DriverMapViewModelTest {
         observeSessionUseCase = ObserveSessionUseCase(authRepository),
         getLastKnownGpsUseCase = GetLastKnownGpsUseCase(gpsRepository),
         observeGpsLocationUseCase = ObserveGpsLocationUseCase(gpsRepository),
+        reverseGeocodeLocationUseCase = ReverseGeocodeLocationUseCase(gpsRepository),
     )
 
     @Test
@@ -199,4 +202,26 @@ class DriverMapViewModelTest {
         assertEquals(gpsPoint, vm.uiState.value.originPoint)
         assertEquals("Mi ubicación actual", vm.uiState.value.originLabel)
     }
+
+    @Test
+    fun `onOriginDragged and onWaypointDragged resolve street labels via ReverseGeocodeLocationUseCase`() =
+        runTest(dispatcher) {
+            val draggedOrigin = LatLngPoint(16.7611, -93.1222)
+            val draggedWaypoint = LatLngPoint(16.7011, -93.1022)
+            coEvery { gpsRepository.reverseGeocode(draggedOrigin) } returns "Av. Central Pte, Tuxtla"
+            coEvery { gpsRepository.reverseGeocode(draggedWaypoint) } returns "Carretera Villaflores Km 5"
+
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            vm.addWaypoint()
+            advanceUntilIdle()
+
+            vm.onOriginDragged(draggedOrigin)
+            vm.onWaypointDragged("A", draggedWaypoint)
+            advanceUntilIdle()
+
+            assertEquals("Av. Central Pte, Tuxtla", vm.uiState.value.originLabel)
+            assertEquals("Carretera Villaflores Km 5", vm.uiState.value.waypoints.first().label)
+        }
 }

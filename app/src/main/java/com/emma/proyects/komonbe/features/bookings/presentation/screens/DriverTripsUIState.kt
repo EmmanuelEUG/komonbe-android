@@ -19,7 +19,9 @@ data class DriverTripsUIState(
     val cameraFocusTrigger: Int = 0,
 ) {
     val visibleRoutes: List<DriverRouteWithBookings>
-        get() = routes.filter { it.route.status != RouteStatus.CANCELLED }
+        get() = routes.filter {
+            it.route.status != RouteStatus.CANCELLED && it.route.status != RouteStatus.COMPLETED
+        }
 
     val activeRouteEntry: DriverRouteWithBookings?
         get() = visibleRoutes.firstOrNull { it.route.id == selectedRouteId }

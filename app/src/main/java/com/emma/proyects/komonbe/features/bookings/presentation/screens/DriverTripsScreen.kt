@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.EventSeat
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -113,6 +114,7 @@ fun DriverTripsScreen(
     onOpenCheckoutQr: (Int) -> Unit,
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
     viewModel: DriverTripsViewModel = hiltViewModel(),
 ) {
     val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
@@ -146,6 +148,7 @@ fun DriverTripsScreen(
         onOpenCheckoutQr = onOpenCheckoutQr,
         onDismissStatus = viewModel::dismissStatusMessage,
         onNavigateToExplore = onNavigateToExplore,
+        onNavigateToHistory = onNavigateToHistory,
         modifier = modifier,
     )
 }
@@ -165,6 +168,7 @@ fun DriverTripsContent(
     onDismissStatus: () -> Unit,
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
 ) {
     val visibleRoutes = uiState.visibleRoutes
     val activeEntry = uiState.activeRouteEntry
@@ -191,6 +195,7 @@ fun DriverTripsContent(
             onOpenRouteDetail = onOpenRouteDetail,
             onDismissStatus = onDismissStatus,
             onNavigateToExplore = onNavigateToExplore,
+            onNavigateToHistory = onNavigateToHistory,
             modifier = modifier,
         )
     }
@@ -248,6 +253,7 @@ private fun DriverPublishedRoutesListScreen(
     onDismissStatus: () -> Unit,
     onNavigateToExplore: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToHistory: () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         TzotzilPatternBackground(
@@ -275,6 +281,20 @@ private fun DriverPublishedRoutesListScreen(
                         color = Color.White.copy(alpha = 0.86f),
                     )
                 }
+                IconButton(
+                    onClick = onNavigateToHistory,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.History,
+                        contentDescription = "Historial de viajes",
+                        tint = Color.White,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
                     onClick = onRefresh,
                     modifier = Modifier
@@ -351,6 +371,23 @@ private fun DriverPublishedRoutesListScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text("Actualizar", color = IndigoMaya)
+                                }
+                                TextButton(
+                                    onClick = onNavigateToHistory,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.History,
+                                        contentDescription = null,
+                                        tint = IndigoMaya,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Ver historial de viajes",
+                                        color = IndigoMaya,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
                                 }
                             }
                         }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ReverseGeocodeLocationUseCase
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.model.HapticFeedbackType
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.entities.CreateBookingParams
@@ -16,6 +17,8 @@ import com.emma.proyects.komonbe.features.routes.domain.usecases.SearchRoutesUse
 import com.emma.proyects.komonbe.features.routes.presentation.screens.MapPointTarget
 import com.emma.proyects.komonbe.features.routes.presentation.screens.PassengerMapUIState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -34,6 +37,7 @@ class PassengerMapViewModel @Inject constructor(
     private val reserveSeatUseCase: ReserveSeatUseCase,
     private val getLastKnownGpsUseCase: GetLastKnownGpsUseCase,
     private val observeGpsLocationUseCase: ObserveGpsLocationUseCase,
+    private val reverseGeocodeLocationUseCase: ReverseGeocodeLocationUseCase,
     private val triggerHapticFeedbackUseCase: TriggerHapticFeedbackUseCase,
 ) : ViewModel() {
 
@@ -47,57 +51,63 @@ class PassengerMapViewModel @Inject constructor(
     )
     val uiState = _uiState.asStateFlow()
 
+    private var originGeocodeJob: Job? = null
+    private var destinationGeocodeJob: Job? = null
+
     fun selectPointTarget(target: MapPointTarget) {
         _uiState.update { it.copy(activePointTarget = target) }
     }
 
     fun onMapTapped(point: LatLngPoint) {
-        val coordLabel = String.format(
-            Locale.US,
-            "Punto %s (%.4f, %.4f)",
-            if (_uiState.value.activePointTarget == MapPointTarget.ORIGIN) "A" else "B",
-            point.lat,
-            point.lng,
+        val target = _uiState.value.activePointTarget
+        updatePointWithGeocoding(
+            target = target,
+            point = point,
+            advanceTarget = target == MapPointTarget.ORIGIN,
         )
+    }
+
+    fun onOriginDragged(point: LatLngPoint) {
+        updatePointWithGeocoding(
+            target = MapPointTarget.ORIGIN,
+            point = point,
+            advanceTarget = false,
+        )
+    }
+
+    fun onDestinationDragged(point: LatLngPoint) {
+        updatePointWithGeocoding(
+            target = MapPointTarget.DESTINATION,
+            point = point,
+            advanceTarget = false,
+        )
+    }
+
+    private fun updatePointWithGeocoding(
+        target: MapPointTarget,
+        point: LatLngPoint,
+        advanceTarget: Boolean,
+    ) {
+        val coordLabel = formatFallbackPointLabel(target, point)
         _uiState.update { state ->
-            when (state.activePointTarget) {
+            when (target) {
                 MapPointTarget.ORIGIN -> state.copy(
                     originPoint = point,
                     originLabel = coordLabel,
-                    activePointTarget = MapPointTarget.DESTINATION,
+                    isResolvingOrigin = true,
+                    activePointTarget = if (advanceTarget) MapPointTarget.DESTINATION else state.activePointTarget,
                     hasUserMovedOrigin = true,
                     error = null,
                 )
                 MapPointTarget.DESTINATION -> state.copy(
                     destinationPoint = point,
                     destinationLabel = coordLabel,
+                    isResolvingDestination = true,
                     error = null,
                 )
             }
         }
-    }
-
-    fun onOriginDragged(point: LatLngPoint) {
-        val coordLabel = String.format(Locale.US, "Punto A (%.4f, %.4f)", point.lat, point.lng)
-        _uiState.update {
-            it.copy(
-                originPoint = point,
-                originLabel = coordLabel,
-                hasUserMovedOrigin = true,
-                error = null,
-            )
-        }
-    }
-
-    fun onDestinationDragged(point: LatLngPoint) {
-        val coordLabel = String.format(Locale.US, "Punto B (%.4f, %.4f)", point.lat, point.lng)
-        _uiState.update {
-            it.copy(
-                destinationPoint = point,
-                destinationLabel = coordLabel,
-                error = null,
-            )
-        }
+        resolvePointLabel(target, point)
     }
 
     fun onOriginMarkerClicked() {
@@ -121,36 +131,54 @@ class PassengerMapViewModel @Inject constructor(
     fun selectPreset(preset: PlacePreset) {
         _uiState.update { state ->
             when (state.activePointTarget) {
-                MapPointTarget.ORIGIN -> state.copy(
-                    originPoint = preset.point,
-                    originLabel = preset.label,
-                    activePointTarget = MapPointTarget.DESTINATION,
-                    hasUserMovedOrigin = true,
-                    cameraFocusTrigger = state.cameraFocusTrigger + 1,
-                    error = null,
-                )
-                MapPointTarget.DESTINATION -> state.copy(
-                    destinationPoint = preset.point,
-                    destinationLabel = preset.label,
-                    cameraFocusTrigger = state.cameraFocusTrigger + 1,
-                    error = null,
-                )
+                MapPointTarget.ORIGIN -> {
+                    originGeocodeJob?.cancel()
+                    state.copy(
+                        originPoint = preset.point,
+                        originLabel = preset.label,
+                        isResolvingOrigin = false,
+                        activePointTarget = MapPointTarget.DESTINATION,
+                        hasUserMovedOrigin = true,
+                        cameraFocusTrigger = state.cameraFocusTrigger + 1,
+                        error = null,
+                    )
+                }
+                MapPointTarget.DESTINATION -> {
+                    destinationGeocodeJob?.cancel()
+                    state.copy(
+                        destinationPoint = preset.point,
+                        destinationLabel = preset.label,
+                        isResolvingDestination = false,
+                        cameraFocusTrigger = state.cameraFocusTrigger + 1,
+                        error = null,
+                    )
+                }
             }
         }
     }
 
     fun swapOriginAndDestination() {
+        originGeocodeJob?.cancel()
+        destinationGeocodeJob?.cancel()
+        var originToResolve: LatLngPoint? = null
+        var destinationToResolve: LatLngPoint? = null
         _uiState.update { state ->
+            if (state.isResolvingDestination) originToResolve = state.destinationPoint
+            if (state.isResolvingOrigin) destinationToResolve = state.originPoint
             state.copy(
                 originLabel = state.destinationLabel,
                 originPoint = state.destinationPoint,
+                isResolvingOrigin = state.isResolvingDestination,
                 destinationLabel = state.originLabel,
                 destinationPoint = state.originPoint,
+                isResolvingDestination = state.isResolvingOrigin,
                 hasUserMovedOrigin = true,
                 cameraFocusTrigger = state.cameraFocusTrigger + 1,
                 error = null,
             )
         }
+        originToResolve?.let { resolvePointLabel(MapPointTarget.ORIGIN, it) }
+        destinationToResolve?.let { resolvePointLabel(MapPointTarget.DESTINATION, it) }
     }
 
     fun onArrivalTimeSelected(hour: Int, minute: Int) {
@@ -207,6 +235,7 @@ class PassengerMapViewModel @Inject constructor(
     }
 
     private fun applyGpsOrigin(point: LatLngPoint, force: Boolean) {
+        originGeocodeJob?.cancel()
         _uiState.update { state ->
             if (!force && state.hasUserMovedOrigin) {
                 state.copy(hasInitializedGps = true)
@@ -214,6 +243,7 @@ class PassengerMapViewModel @Inject constructor(
                 state.copy(
                     originPoint = point,
                     originLabel = "Mi ubicación actual",
+                    isResolvingOrigin = false,
                     activePointTarget = MapPointTarget.DESTINATION,
                     hasInitializedGps = true,
                     hasUserMovedOrigin = false,
@@ -223,6 +253,63 @@ class PassengerMapViewModel @Inject constructor(
             }
         }
     }
+
+    private fun resolvePointLabel(
+        target: MapPointTarget,
+        point: LatLngPoint,
+    ) {
+        val job = viewModelScope.launch {
+            val resolved = try {
+                reverseGeocodeLocationUseCase(point)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            }?.trim()?.takeIf { it.isNotEmpty() }
+
+            _uiState.update { state ->
+                when (target) {
+                    MapPointTarget.ORIGIN -> if (state.originPoint != point) {
+                        state
+                    } else {
+                        state.copy(
+                            originLabel = resolved ?: state.originLabel,
+                            isResolvingOrigin = false,
+                        )
+                    }
+                    MapPointTarget.DESTINATION -> if (state.destinationPoint != point) {
+                        state
+                    } else {
+                        state.copy(
+                            destinationLabel = resolved ?: state.destinationLabel,
+                            isResolvingDestination = false,
+                        )
+                    }
+                }
+            }
+        }
+        when (target) {
+            MapPointTarget.ORIGIN -> {
+                originGeocodeJob?.cancel()
+                originGeocodeJob = job
+            }
+            MapPointTarget.DESTINATION -> {
+                destinationGeocodeJob?.cancel()
+                destinationGeocodeJob = job
+            }
+        }
+    }
+
+    private fun formatFallbackPointLabel(
+        target: MapPointTarget,
+        point: LatLngPoint,
+    ): String = String.format(
+        Locale.US,
+        "Punto %s (%.4f, %.4f)",
+        if (target == MapPointTarget.ORIGIN) "A" else "B",
+        point.lat,
+        point.lng,
+    )
 
     fun selectRoute(routeId: Int) {
         _uiState.update {

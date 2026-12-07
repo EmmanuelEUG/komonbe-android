@@ -4,18 +4,29 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Address
+import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Raw Android LocationManager hardware DataSource wrapping continuous GPS callbacks via callbackFlow + awaitClose.
@@ -113,5 +124,96 @@ class GpsDataSource @Inject constructor(
         awaitClose {
             runCatching { manager.removeUpdates(listener) }
         }
+    }
+
+    /**
+     * Resolves a human-readable street/colony reference for [lat]/[lng] using Android [Geocoder],
+     * returning null when geocoding services are unavailable or return no street data.
+     */
+    suspend fun reverseGeocode(
+        lat: Double,
+        lng: Double,
+    ): String? = withContext(Dispatchers.IO) {
+        if (!Geocoder.isPresent()) return@withContext null
+        runCatching {
+            val geocoder = Geocoder(context, Locale.forLanguageTag("es-MX"))
+            val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                withTimeoutOrNull(5.seconds) {
+                    getFromLocationTiramisu(geocoder, lat, lng)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                geocoder.getFromLocation(lat, lng, 1)?.firstOrNull()
+            }
+            address?.toReadableReference()
+        }.getOrNull()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private suspend fun getFromLocationTiramisu(
+        geocoder: Geocoder,
+        lat: Double,
+        lng: Double,
+    ): Address? = suspendCancellableCoroutine { continuation ->
+        val listener = object : Geocoder.GeocodeListener {
+            override fun onGeocode(addresses: MutableList<Address>) {
+                if (continuation.isActive) {
+                    continuation.resume(addresses.firstOrNull())
+                }
+            }
+
+            override fun onError(errorMessage: String?) {
+                if (continuation.isActive) {
+                    continuation.resume(null)
+                }
+            }
+        }
+        try {
+            geocoder.getFromLocation(lat, lng, 1, listener)
+        } catch (_: Exception) {
+            if (continuation.isActive) {
+                continuation.resume(null)
+            }
+        }
+    }
+
+    private fun Address.toReadableReference(): String? {
+        val street = thoroughfare?.trim()?.takeIf { it.isNotEmpty() }
+        val streetNumber = subThoroughfare?.trim()?.takeIf { it.isNotEmpty() }
+        val feature = featureName?.trim()?.takeIf { it.isNotEmpty() }
+        val colony = subLocality?.trim()?.takeIf { it.isNotEmpty() }
+        val city = locality?.trim()?.takeIf { it.isNotEmpty() }
+            ?: subAdminArea?.trim()?.takeIf { it.isNotEmpty() }
+
+        val streetPart = when {
+            street != null && streetNumber != null -> "$street $streetNumber"
+            street != null -> street
+            feature != null &&
+                !feature.equals(colony, ignoreCase = true) &&
+                !feature.equals(city, ignoreCase = true) -> feature
+            else -> null
+        }
+
+        val parts = buildList {
+            streetPart?.let(::add)
+            if (colony != null && !colony.equals(streetPart, ignoreCase = true)) {
+                add(colony)
+            }
+            if (size < 2 &&
+                city != null &&
+                !city.equals(streetPart, ignoreCase = true) &&
+                !city.equals(colony, ignoreCase = true)
+            ) {
+                add(city)
+            }
+        }
+
+        return parts.joinToString(", ")
+            .takeIf { it.isNotBlank() }
+            ?: getAddressLine(0)
+                ?.split(',')
+                ?.take(2)
+                ?.joinToString(", ") { it.trim() }
+                ?.takeIf { it.isNotBlank() }
     }
 }

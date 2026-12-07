@@ -4,6 +4,7 @@ import com.emma.proyects.komonbe.core.hardware.gps.domain.GpsRepository
 import com.emma.proyects.komonbe.core.hardware.gps.domain.model.GpsLocationModel
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ReverseGeocodeLocationUseCase
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.HapticRepository
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.core.network.ApiException
@@ -12,6 +13,7 @@ import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
 import com.emma.proyects.komonbe.features.bookings.domain.repositories.BookingsRepository
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.ReserveSeatUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
+import com.emma.proyects.komonbe.features.routes.domain.entities.PlacePreset
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteMatch
 import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
 import com.emma.proyects.komonbe.features.routes.domain.usecases.SearchRoutesUseCase
@@ -78,6 +80,7 @@ class PassengerMapViewModelTest {
             every { getLastKnownLocation() } returns null
             every { hasLocationPermission() } returns false
             every { observeLocationStream(any(), any()) } returns emptyFlow()
+            coEvery { reverseGeocode(any()) } returns null
         }
         hapticRepository = mockk {
             every { isHapticAvailable() } returns false
@@ -88,6 +91,7 @@ class PassengerMapViewModelTest {
             reserveSeatUseCase = ReserveSeatUseCase(bookingsRepository),
             getLastKnownGpsUseCase = GetLastKnownGpsUseCase(gpsRepository),
             observeGpsLocationUseCase = ObserveGpsLocationUseCase(gpsRepository),
+            reverseGeocodeLocationUseCase = ReverseGeocodeLocationUseCase(gpsRepository),
             triggerHapticFeedbackUseCase = TriggerHapticFeedbackUseCase(hapticRepository),
         )
     }
@@ -244,5 +248,39 @@ class PassengerMapViewModelTest {
         assertEquals(draggedPoint, viewModel.uiState.value.originPoint)
         assertTrue(viewModel.uiState.value.originLabel.contains("16.7488"))
         assertTrue(viewModel.uiState.value.hasUserMovedOrigin)
+    }
+
+    @Test
+    fun `onMapTapped resolves human-readable street label via ReverseGeocodeLocationUseCase`() = runTest(dispatcher) {
+        val pickedOrigin = LatLngPoint(16.7511, -93.1122)
+        coEvery { gpsRepository.reverseGeocode(pickedOrigin) } returns "Blvd. Belisario Domínguez, Terán"
+
+        viewModel.onMapTapped(pickedOrigin)
+        assertTrue(viewModel.uiState.value.isResolvingOrigin)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isResolvingOrigin)
+        assertEquals("Blvd. Belisario Domínguez, Terán", viewModel.uiState.value.originLabel)
+    }
+
+    @Test
+    fun `selectPreset clears resolving flag and keeps preset label`() = runTest(dispatcher) {
+        val pickedOrigin = LatLngPoint(16.7511, -93.1122)
+        coEvery { gpsRepository.reverseGeocode(pickedOrigin) } coAnswers {
+            kotlinx.coroutines.delay(5_000)
+            "Calle tardía"
+        }
+
+        viewModel.onMapTapped(pickedOrigin)
+        assertTrue(viewModel.uiState.value.isResolvingOrigin)
+
+        viewModel.selectPointTarget(MapPointTarget.ORIGIN)
+        val preset = PlacePreset("Plaza Cristal", LatLngPoint(16.7544, -93.1490))
+        viewModel.selectPreset(preset)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isResolvingOrigin)
+        assertEquals("Plaza Cristal", viewModel.uiState.value.originLabel)
+        assertEquals(preset.point, viewModel.uiState.value.originPoint)
     }
 }

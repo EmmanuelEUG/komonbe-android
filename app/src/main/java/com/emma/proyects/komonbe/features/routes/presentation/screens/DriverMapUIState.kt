@@ -10,6 +10,7 @@ data class DriverWaypoint(
     val letter: Char,
     val point: LatLngPoint,
     val label: String,
+    val isResolving: Boolean = false,
 )
 
 sealed interface DriverPointTarget {
@@ -21,8 +22,10 @@ sealed interface DriverPointTarget {
 data class DriverMapUIState(
     val originLabel: String = DEFAULT_DRIVER_ORIGIN.label,
     val originPoint: LatLngPoint = DEFAULT_DRIVER_ORIGIN.point,
+    val isResolvingOrigin: Boolean = false,
     val destinationLabel: String = DEFAULT_DRIVER_DESTINATION.label,
     val destinationPoint: LatLngPoint = DEFAULT_DRIVER_DESTINATION.point,
+    val isResolvingDestination: Boolean = false,
     val waypoints: List<DriverWaypoint> = emptyList(),
     val activeDriverTarget: DriverPointTarget = DriverPointTarget.Destination,
     val departureHour: Int = 7,

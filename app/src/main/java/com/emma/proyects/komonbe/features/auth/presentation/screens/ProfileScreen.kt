@@ -7,8 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,23 +78,20 @@ import com.emma.proyects.komonbe.ui.theme.AlertRed
 import com.emma.proyects.komonbe.ui.theme.HighlandMist
 import com.emma.proyects.komonbe.ui.theme.IndigoMaya
 import com.emma.proyects.komonbe.ui.theme.IndigoMayaLight
-import com.emma.proyects.komonbe.ui.theme.JadeLight
 import com.emma.proyects.komonbe.ui.theme.KomonBeTheme
 import com.emma.proyects.komonbe.ui.theme.LightThreadOutline
 import com.emma.proyects.komonbe.ui.theme.MountainSlate
 import com.emma.proyects.komonbe.ui.theme.ObsidianInk
-import com.emma.proyects.komonbe.ui.theme.OnIndigoMayaContainer
-import com.emma.proyects.komonbe.ui.theme.OnJadeContainer
 import com.emma.proyects.komonbe.ui.theme.QuetzalTurquoise
 import com.emma.proyects.komonbe.ui.theme.SplashAccentTeal
 import com.emma.proyects.komonbe.ui.theme.SurfaceCard
-import com.emma.proyects.komonbe.ui.theme.ZinacantanPurple
 
 @Composable
 fun ProfileScreen(
     onLoggedOut: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToTrips: (() -> Unit)? = null,
+    onNavigateToTripHistory: (() -> Unit)? = null,
     onNavigateToContact: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
@@ -120,10 +115,10 @@ fun ProfileScreen(
         onSaveVehicle = viewModel::saveVehicleChanges,
         onPushToggle = viewModel::onPushNotificationsToggle,
         onTripHistoryClick = {
-            if (onNavigateToTrips != null) {
-                onNavigateToTrips()
-            } else {
-                viewModel.onTripHistoryClick()
+            when {
+                onNavigateToTripHistory != null -> onNavigateToTripHistory()
+                onNavigateToTrips != null -> onNavigateToTrips()
+                else -> viewModel.onTripHistoryClick()
             }
         },
         onContactClick = onNavigateToContact,
@@ -162,7 +157,6 @@ fun ProfileContent(
         ProfileHeader(
             user = uiState.user,
             totalTrips = uiState.totalTrips,
-            isServerVerified = uiState.isServerVerified,
             isRefreshing = uiState.isRefreshing,
             onRefreshClick = onRefreshProfile,
         )
@@ -192,8 +186,6 @@ fun ProfileContent(
                 }
 
                 uiState.user?.let { user ->
-                    ActiveRolesCard(user = user)
-
                     if (user.role == UserRole.DRIVER) {
                         VehicleSummaryCard(
                             vehicle = user.vehicle,
@@ -246,7 +238,6 @@ fun ProfileContent(
 private fun ProfileHeader(
     user: User?,
     totalTrips: Int,
-    isServerVerified: Boolean,
     isRefreshing: Boolean,
     onRefreshClick: () -> Unit,
 ) {
@@ -347,152 +338,9 @@ private fun ProfileHeader(
                         }
                     }
                 }
-
-                HeaderStatusPillsRow(isServerVerified = isServerVerified)
             }
         }
         TzotzilGrecaBorder(darkBackground = true)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HeaderStatusPillsRow(
-    isServerVerified: Boolean,
-) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        HeaderStatusPill(
-            text = if (isServerVerified) {
-                "Perfil Activo • KomonBe"
-            } else {
-                "Sesión Local • KomonBe"
-            },
-            containerColor = QuetzalTurquoise,
-        )
-        HeaderStatusPill(
-            text = "Cuenta global verificada",
-            containerColor = ZinacantanPurple,
-        )
-    }
-}
-
-@Composable
-private fun HeaderStatusPill(
-    text: String,
-    containerColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(50),
-        modifier = modifier.heightIn(min = 32.dp),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ActiveRolesCard(user: User) {
-    ProfileCardContainer {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Roles activos:",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ObsidianInk,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RoleChip(
-                        label = "Pasajero",
-                        isActive = user.role == UserRole.PASSENGER,
-                        activeContainer = JadeLight,
-                        activeContent = OnJadeContainer,
-                    )
-                    RoleChip(
-                        label = "Conductor",
-                        isActive = user.role == UserRole.DRIVER,
-                        activeContainer = IndigoMayaLight,
-                        activeContent = OnIndigoMayaContainer,
-                    )
-                }
-            }
-
-            Text(
-                text = "Aportaciones sin comisión (0%)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = QuetzalTurquoise,
-                fontWeight = FontWeight.Medium,
-            )
-
-            Text(
-                text = "Viajes: ${user.totalTripsAsDriver} como conductor • ${user.totalTripsAsPassenger} como pasajero",
-                style = MaterialTheme.typography.labelSmall,
-                color = MountainSlate,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RoleChip(
-    label: String,
-    isActive: Boolean,
-    activeContainer: Color,
-    activeContent: Color,
-) {
-    Surface(
-        color = if (isActive) activeContainer else HighlandMist,
-        shape = RoundedCornerShape(50),
-        border = if (isActive) {
-            BorderStroke(1.5.dp, activeContent.copy(alpha = 0.55f))
-        } else {
-            BorderStroke(1.dp, LightThreadOutline)
-        },
-        modifier = Modifier.semantics {
-            contentDescription = if (isActive) "$label activo" else label
-        },
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isActive) activeContent else MountainSlate,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-        )
     }
 }
 

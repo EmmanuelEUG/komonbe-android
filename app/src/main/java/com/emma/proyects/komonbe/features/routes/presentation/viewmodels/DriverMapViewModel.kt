@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ReverseGeocodeLocationUseCase
 import com.emma.proyects.komonbe.features.auth.domain.usecases.ObserveSessionUseCase
 import com.emma.proyects.komonbe.features.routes.domain.entities.CreateRouteParams
 import com.emma.proyects.komonbe.features.routes.domain.entities.LatLngPoint
@@ -18,6 +19,7 @@ import com.emma.proyects.komonbe.features.routes.presentation.screens.DriverPoin
 import com.emma.proyects.komonbe.features.routes.presentation.screens.DriverWaypoint
 import com.emma.proyects.komonbe.features.routes.presentation.screens.MapPointTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +41,7 @@ class DriverMapViewModel @Inject constructor(
     private val observeSessionUseCase: ObserveSessionUseCase,
     private val getLastKnownGpsUseCase: GetLastKnownGpsUseCase,
     private val observeGpsLocationUseCase: ObserveGpsLocationUseCase,
+    private val reverseGeocodeLocationUseCase: ReverseGeocodeLocationUseCase,
 ) : ViewModel() {
 
     private val defaultDeparture = LocalTime.now().plusHours(1)
@@ -52,6 +55,9 @@ class DriverMapViewModel @Inject constructor(
     val uiState = _uiState.asStateFlow()
 
     private var previewJob: Job? = null
+    private var originGeocodeJob: Job? = null
+    private var destinationGeocodeJob: Job? = null
+    private val waypointGeocodeJobs = mutableMapOf<Char, Job>()
 
     init {
         loadInitialContext()
@@ -110,94 +116,131 @@ class DriverMapViewModel @Inject constructor(
     }
 
     fun onMapTapped(point: LatLngPoint) {
-        _uiState.update { state ->
-            when (val target = state.activeDriverTarget) {
-                DriverPointTarget.Origin -> {
-                    val label = String.format(Locale.US, "Origen (%.4f, %.4f)", point.lat, point.lng)
-                    state.copy(
-                        originPoint = point,
-                        originLabel = label,
-                        activeDriverTarget = DriverPointTarget.Destination,
-                        hasUserMovedOrigin = true,
-                        infoNotice = null,
-                        error = null,
-                    )
-                }
-                DriverPointTarget.Destination -> {
-                    val label = String.format(Locale.US, "Destino (%.4f, %.4f)", point.lat, point.lng)
-                    state.copy(
-                        destinationPoint = point,
-                        destinationLabel = label,
-                        infoNotice = null,
-                        error = null,
-                    )
-                }
-                is DriverPointTarget.Waypoint -> {
-                    val updated = state.waypoints.toMutableList()
-                    val existing = updated.getOrNull(target.index)
-                    if (existing != null) {
-                        val wpLabel = String.format(
-                            Locale.US,
-                            "Punto %s (%.4f, %.4f)",
-                            existing.letter,
-                            point.lat,
-                            point.lng,
-                        )
-                        updated[target.index] = existing.copy(point = point, label = wpLabel)
-                    }
-                    state.copy(
-                        waypoints = updated,
-                        infoNotice = null,
-                        error = null,
-                    )
-                }
+        when (val target = _uiState.value.activeDriverTarget) {
+            DriverPointTarget.Origin -> updateOriginPoint(point, advanceToDestination = true)
+            DriverPointTarget.Destination -> updateDestinationPoint(point)
+            is DriverPointTarget.Waypoint -> {
+                val letter = _uiState.value.waypoints.getOrNull(target.index)?.letter ?: return
+                updateWaypointPoint(letter, point)
             }
         }
         refreshPreview()
     }
 
     fun onOriginDragged(point: LatLngPoint) {
-        val label = String.format(Locale.US, "Origen (%.4f, %.4f)", point.lat, point.lng)
-        _uiState.update {
-            it.copy(
-                originPoint = point,
-                originLabel = label,
-                hasUserMovedOrigin = true,
-                infoNotice = null,
-                error = null,
-            )
-        }
+        updateOriginPoint(point, advanceToDestination = false)
         refreshPreview()
     }
 
     fun onDestinationDragged(point: LatLngPoint) {
-        val label = String.format(Locale.US, "Destino (%.4f, %.4f)", point.lat, point.lng)
-        _uiState.update {
-            it.copy(
-                destinationPoint = point,
-                destinationLabel = label,
-                infoNotice = null,
-                error = null,
-            )
-        }
+        updateDestinationPoint(point)
         refreshPreview()
     }
 
     fun onWaypointDragged(letterId: String, point: LatLngPoint) {
         val letterChar = letterId.firstOrNull() ?: return
+        updateWaypointPoint(letterChar, point)
+        refreshPreview()
+    }
+
+    private fun updateOriginPoint(
+        point: LatLngPoint,
+        advanceToDestination: Boolean,
+    ) {
+        val fallbackLabel = String.format(Locale.US, "Origen (%.4f, %.4f)", point.lat, point.lng)
+        _uiState.update { state ->
+            state.copy(
+                originPoint = point,
+                originLabel = fallbackLabel,
+                isResolvingOrigin = true,
+                activeDriverTarget = if (advanceToDestination) DriverPointTarget.Destination else state.activeDriverTarget,
+                hasUserMovedOrigin = true,
+                infoNotice = null,
+                error = null,
+            )
+        }
+        originGeocodeJob?.cancel()
+        originGeocodeJob = viewModelScope.launch {
+            val resolved = safeReverseGeocode(point)
+            _uiState.update { state ->
+                if (state.originPoint != point) {
+                    state
+                } else {
+                    state.copy(
+                        originLabel = resolved ?: state.originLabel,
+                        isResolvingOrigin = false,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updateDestinationPoint(point: LatLngPoint) {
+        val fallbackLabel = String.format(Locale.US, "Destino (%.4f, %.4f)", point.lat, point.lng)
+        _uiState.update { state ->
+            state.copy(
+                destinationPoint = point,
+                destinationLabel = fallbackLabel,
+                isResolvingDestination = true,
+                infoNotice = null,
+                error = null,
+            )
+        }
+        destinationGeocodeJob?.cancel()
+        destinationGeocodeJob = viewModelScope.launch {
+            val resolved = safeReverseGeocode(point)
+            _uiState.update { state ->
+                if (state.destinationPoint != point) {
+                    state
+                } else {
+                    state.copy(
+                        destinationLabel = resolved ?: state.destinationLabel,
+                        isResolvingDestination = false,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updateWaypointPoint(
+        letter: Char,
+        point: LatLngPoint,
+    ) {
+        val fallbackLabel = String.format(Locale.US, "Punto %s (%.4f, %.4f)", letter, point.lat, point.lng)
         _uiState.update { state ->
             val updated = state.waypoints.map { wp ->
-                if (wp.letter == letterChar) {
-                    val label = String.format(Locale.US, "Punto %s (%.4f, %.4f)", wp.letter, point.lat, point.lng)
-                    wp.copy(point = point, label = label)
+                if (wp.letter == letter) {
+                    wp.copy(point = point, label = fallbackLabel, isResolving = true)
                 } else {
                     wp
                 }
             }
             state.copy(waypoints = updated, infoNotice = null, error = null)
         }
-        refreshPreview()
+        waypointGeocodeJobs.remove(letter)?.cancel()
+        waypointGeocodeJobs[letter] = viewModelScope.launch {
+            val resolved = safeReverseGeocode(point)
+            _uiState.update { state ->
+                val updated = state.waypoints.map { wp ->
+                    if (wp.letter == letter && wp.point == point) {
+                        wp.copy(label = resolved ?: wp.label, isResolving = false)
+                    } else {
+                        wp
+                    }
+                }
+                state.copy(waypoints = updated)
+            }
+        }
     }
+
+    private suspend fun safeReverseGeocode(point: LatLngPoint): String? =
+        try {
+            reverseGeocodeLocationUseCase(point)?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
 
     fun onWaypointPinTapped(letterId: String) {
         val letterChar = letterId.firstOrNull() ?: return
@@ -238,6 +281,8 @@ class DriverMapViewModel @Inject constructor(
     fun removeWaypoint(index: Int) {
         val current = _uiState.value
         if (index !in current.waypoints.indices) return
+        waypointGeocodeJobs.values.forEach { it.cancel() }
+        waypointGeocodeJobs.clear()
         val renumbered = current.waypoints
             .filterIndexed { i, _ -> i != index }
             .mapIndexed { idx, wp ->
@@ -247,7 +292,7 @@ class DriverMapViewModel @Inject constructor(
                 } else {
                     wp.label.replace(Regex("^Punto [A-Z]"), "Punto $newLetter")
                 }
-                wp.copy(letter = newLetter, label = newLabel)
+                wp.copy(letter = newLetter, label = newLabel, isResolving = false)
             }
         _uiState.update { state ->
             state.copy(
@@ -263,25 +308,38 @@ class DriverMapViewModel @Inject constructor(
     fun selectPreset(preset: PlacePreset) {
         _uiState.update { state ->
             when (val target = state.activeDriverTarget) {
-                DriverPointTarget.Origin -> state.copy(
-                    originPoint = preset.point,
-                    originLabel = preset.label,
-                    activeDriverTarget = DriverPointTarget.Destination,
-                    hasUserMovedOrigin = true,
-                    cameraFocusTrigger = state.cameraFocusTrigger + 1,
-                    error = null,
-                )
-                DriverPointTarget.Destination -> state.copy(
-                    destinationPoint = preset.point,
-                    destinationLabel = preset.label,
-                    cameraFocusTrigger = state.cameraFocusTrigger + 1,
-                    error = null,
-                )
+                DriverPointTarget.Origin -> {
+                    originGeocodeJob?.cancel()
+                    state.copy(
+                        originPoint = preset.point,
+                        originLabel = preset.label,
+                        isResolvingOrigin = false,
+                        activeDriverTarget = DriverPointTarget.Destination,
+                        hasUserMovedOrigin = true,
+                        cameraFocusTrigger = state.cameraFocusTrigger + 1,
+                        error = null,
+                    )
+                }
+                DriverPointTarget.Destination -> {
+                    destinationGeocodeJob?.cancel()
+                    state.copy(
+                        destinationPoint = preset.point,
+                        destinationLabel = preset.label,
+                        isResolvingDestination = false,
+                        cameraFocusTrigger = state.cameraFocusTrigger + 1,
+                        error = null,
+                    )
+                }
                 is DriverPointTarget.Waypoint -> {
                     val updated = state.waypoints.toMutableList()
                     val existing = updated.getOrNull(target.index)
                     if (existing != null) {
-                        updated[target.index] = existing.copy(point = preset.point, label = preset.label)
+                        waypointGeocodeJobs.remove(existing.letter)?.cancel()
+                        updated[target.index] = existing.copy(
+                            point = preset.point,
+                            label = preset.label,
+                            isResolving = false,
+                        )
                     }
                     state.copy(
                         waypoints = updated,
@@ -295,14 +353,20 @@ class DriverMapViewModel @Inject constructor(
     }
 
     fun swapOriginAndDestination() {
+        originGeocodeJob?.cancel()
+        destinationGeocodeJob?.cancel()
+        waypointGeocodeJobs.values.forEach { it.cancel() }
+        waypointGeocodeJobs.clear()
         _uiState.update { state ->
             state.copy(
                 originLabel = state.destinationLabel,
                 originPoint = state.destinationPoint,
+                isResolvingOrigin = state.isResolvingDestination,
                 destinationLabel = state.originLabel,
                 destinationPoint = state.originPoint,
+                isResolvingDestination = state.isResolvingOrigin,
                 waypoints = state.waypoints.reversed().mapIndexed { idx, wp ->
-                    wp.copy(letter = ('A'.code + idx).toChar())
+                    wp.copy(letter = ('A'.code + idx).toChar(), isResolving = false)
                 },
                 hasUserMovedOrigin = true,
                 cameraFocusTrigger = state.cameraFocusTrigger + 1,
@@ -339,6 +403,7 @@ class DriverMapViewModel @Inject constructor(
 
     private fun applyGpsOrigin(point: LatLngPoint, force: Boolean) {
         var applied = false
+        originGeocodeJob?.cancel()
         _uiState.update { state ->
             if (!force && state.hasUserMovedOrigin) {
                 state.copy(hasInitializedGps = true)
@@ -347,6 +412,7 @@ class DriverMapViewModel @Inject constructor(
                 state.copy(
                     originPoint = point,
                     originLabel = "Mi ubicación actual",
+                    isResolvingOrigin = false,
                     activeDriverTarget = DriverPointTarget.Destination,
                     hasInitializedGps = true,
                     hasUserMovedOrigin = false,
