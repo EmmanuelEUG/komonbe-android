@@ -14,8 +14,10 @@ enum class MapPointTarget {
 data class PassengerMapUIState(
     val originLabel: String = DEFAULT_ORIGIN.label,
     val originPoint: LatLngPoint = DEFAULT_ORIGIN.point,
+    val isResolvingOrigin: Boolean = false,
     val destinationLabel: String = DEFAULT_DESTINATION.label,
     val destinationPoint: LatLngPoint = DEFAULT_DESTINATION.point,
+    val isResolvingDestination: Boolean = false,
     val activePointTarget: MapPointTarget = MapPointTarget.ORIGIN,
     val desiredHour: Int = 19,
     val desiredMinute: Int = 30,

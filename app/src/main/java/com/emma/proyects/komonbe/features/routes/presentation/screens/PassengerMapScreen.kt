@@ -504,6 +504,17 @@ private fun FloatingPassengerSearchCard(
                 }
             }
 
+            val originDisplayLabel = if (uiState.isResolvingOrigin) {
+                "Buscando dirección..."
+            } else {
+                uiState.originLabel
+            }
+            val destinationDisplayLabel = if (uiState.isResolvingDestination) {
+                "Buscando dirección..."
+            } else {
+                uiState.destinationLabel
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -513,9 +524,9 @@ private fun FloatingPassengerSearchCard(
                     pointTag = "A",
                     dotColor = QuetzalTurquoise,
                     label = if (expanded) {
-                        uiState.originLabel
+                        originDisplayLabel
                     } else {
-                        "${uiState.originLabel} → ${uiState.destinationLabel}"
+                        "$originDisplayLabel → $destinationDisplayLabel"
                     },
                     selected = uiState.activePointTarget == MapPointTarget.ORIGIN,
                     onClick = {
@@ -544,7 +555,7 @@ private fun FloatingPassengerSearchCard(
                     PointSelectorField(
                         pointTag = "B",
                         dotColor = AlertRed,
-                        label = uiState.destinationLabel,
+                        label = destinationDisplayLabel,
                         selected = uiState.activePointTarget == MapPointTarget.DESTINATION,
                         onClick = { onSelectPointTarget(MapPointTarget.DESTINATION) },
                         modifier = Modifier.fillMaxWidth(),
