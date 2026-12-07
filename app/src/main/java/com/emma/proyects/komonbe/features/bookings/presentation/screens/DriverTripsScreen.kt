@@ -1026,7 +1026,7 @@ private fun DriverBookingPassengerCard(
     Surface(
         color = SurfaceCard,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, if (paid) QuetzalTurquoise else LightThreadOutline),
+        border = BorderStroke(1.dp, if (requiresRefund) QuetzalTurquoise else LightThreadOutline),
         shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -1053,34 +1053,41 @@ private fun DriverBookingPassengerCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         text = passenger.passengerName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = ObsidianInk,
-                    )
-                    Text(
-                        text = "Subtramo: ${RouteFormatters.formatKm(passenger.subDistanceKm)} • ${passenger.pickupLabel} -> ${passenger.dropoffLabel}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MountainSlate,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                Surface(
-                    color = statusBg,
-                    shape = RoundedCornerShape(50),
-                ) {
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = statusFg,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                    Surface(
+                        color = statusBg,
+                        shape = RoundedCornerShape(50),
+                    ) {
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = statusFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
+            Text(
+                text = "Subtramo: ${RouteFormatters.formatKm(passenger.subDistanceKm)} • ${passenger.pickupLabel} -> ${passenger.dropoffLabel}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MountainSlate,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1089,17 +1096,13 @@ private fun DriverBookingPassengerCard(
                 OutlinedButton(
                     onClick = onPreviewMap,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     border = BorderStroke(1.dp, IndigoMaya),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 42.dp),
+                        .heightIn(min = 44.dp),
                 ) {
-                    Text(
-                        text = "Ver punto",
-                        color = IndigoMaya,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    PassengerCardActionLabel(text = "Ver punto", color = IndigoMaya)
                 }
 
                 if (!requiresRefund && isInProgress) {
@@ -1113,7 +1116,7 @@ private fun DriverBookingPassengerCard(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 42.dp),
+                            .heightIn(min = 44.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.QrCode2,
@@ -1121,12 +1124,7 @@ private fun DriverBookingPassengerCard(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Cobrar ${RouteFormatters.formatMxn(passenger.totalAmount)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                        )
+                        PassengerCardActionLabel(text = "Cobrar ${RouteFormatters.formatMxn(passenger.totalAmount)}")
                     }
                 } else if (!requiresRefund) {
                     Button(
@@ -1139,14 +1137,9 @@ private fun DriverBookingPassengerCard(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 42.dp),
+                            .heightIn(min = 44.dp),
                     ) {
-                        Text(
-                            text = "QR CoDi (${RouteFormatters.formatMxn(passenger.totalAmount)})",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                        )
+                        PassengerCardActionLabel(text = "QR CoDi (${RouteFormatters.formatMxn(passenger.totalAmount)})")
                     }
                 } else {
                     Button(
@@ -1159,7 +1152,7 @@ private fun DriverBookingPassengerCard(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 42.dp),
+                            .heightIn(min = 44.dp),
                     ) {
                         Icon(
                             imageVector = if (refundPending) Icons.Outlined.QrCodeScanner else Icons.Outlined.CheckCircle,
@@ -1167,21 +1160,30 @@ private fun DriverBookingPassengerCard(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (refundPending) {
-                                "Escanear reembolso"
-                            } else {
-                                "Reembolsar QR"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
+                        PassengerCardActionLabel(
+                            text = if (refundPending) "Escanear reembolso" else "Reembolsar QR",
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PassengerCardActionLabel(
+    text: String,
+    color: Color = Color.Unspecified,
+) {
+    Text(
+        text = text,
+        color = color,
+        style = MaterialTheme.typography.labelMedium.copy(lineHeight = 16.sp),
+        fontWeight = FontWeight.SemiBold,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable

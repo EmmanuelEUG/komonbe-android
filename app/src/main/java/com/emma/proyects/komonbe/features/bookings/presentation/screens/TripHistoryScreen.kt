@@ -336,7 +336,10 @@ private fun DriverHistoryCard(entry: DriverRouteWithBookings) {
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         text = "${route.originName} → ${route.destinationName}",
                         style = MaterialTheme.typography.titleMedium,
@@ -352,18 +355,10 @@ private fun DriverHistoryCard(entry: DriverRouteWithBookings) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    color = badgeBg,
-                    shape = RoundedCornerShape(50),
-                ) {
-                    Text(
-                        text = route.status.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeFg,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    HistoryStatusPill(
+                        label = route.status.label,
+                        containerColor = badgeBg,
+                        contentColor = badgeFg,
                     )
                 }
             }
@@ -487,7 +482,10 @@ private fun PassengerHistoryCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         text = route?.let { "${it.originName} → ${it.destinationName}" } ?: booking.driverName,
                         style = MaterialTheme.typography.titleMedium,
@@ -507,18 +505,10 @@ private fun PassengerHistoryCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    color = badgeBg,
-                    shape = RoundedCornerShape(50),
-                ) {
-                    Text(
-                        text = badgeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeFg,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    HistoryStatusPill(
+                        label = badgeLabel,
+                        containerColor = badgeBg,
+                        contentColor = badgeFg,
                     )
                 }
             }
@@ -764,6 +754,28 @@ private fun TripHistoryPassengerPreview() {
             onSelectFilter = {},
             onRefresh = {},
             onNavigateBack = {},
+        )
+    }
+}
+
+@Composable
+private fun HistoryStatusPill(
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+) {
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(50),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
 }
