@@ -771,7 +771,6 @@ private fun DriverRouteDetailMapScreen(
                             activePassengers.forEach { passenger ->
                                 DriverBookingPassengerCard(
                                     passenger = passenger,
-                                    isInProgress = isInProgress,
                                     onPreviewMap = { onPreviewPassengerMap(passenger) },
                                     onCollectCodi = { onOpenCheckoutQr(passenger.bookingId) },
                                     onRefundQr = { onOpenRefundScanner(passenger) },
@@ -822,11 +821,14 @@ private fun DriverRouteDetailMapScreen(
                             !isCompleted -> {
                                 Button(
                                     onClick = onStartTrip,
-                                    enabled = !uiState.isUpdatingStatus,
+                                    enabled = !uiState.isUpdatingStatus && !uiState.hasUnpaidPassengers,
                                     shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = IndigoMaya,
                                         contentColor = Color.White,
+                                        disabledContainerColor = MountainSlate.copy(alpha = 0.25f),
+                                        disabledContentColor = ObsidianInk.copy(alpha = 0.65f),
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -842,11 +844,26 @@ private fun DriverRouteDetailMapScreen(
                                         Icon(imageVector = Icons.Outlined.PlayArrow, contentDescription = null)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Iniciar viaje (${uiState.bookedCount} reservas)",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            text = if (uiState.hasUnpaidPassengers) {
+                                                "Esperando pago CoDi (${uiState.paidCount}/${uiState.bookedCount})"
+                                            } else {
+                                                "Iniciar viaje (${uiState.bookedCount} reservas)"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontSize = 13.sp,
+                                                lineHeight = 18.sp,
+                                            ),
                                             fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
                                         )
                                     }
+                                }
+                                if (uiState.hasUnpaidPassengers) {
+                                    Text(
+                                        text = "Cobra el QR CoDi a todos los pasajeros reservados antes de iniciar el viaje.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AlertRed,
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = onCancelRoute,
@@ -1005,7 +1022,6 @@ private fun DriverRouteDetailMapScreen(
 @Composable
 private fun DriverBookingPassengerCard(
     passenger: DriverPassengerBooking,
-    isInProgress: Boolean,
     onPreviewMap: () -> Unit,
     onCollectCodi: () -> Unit,
     onRefundQr: () -> Unit,
@@ -1105,7 +1121,7 @@ private fun DriverBookingPassengerCard(
                     PassengerCardActionLabel(text = "Ver punto", color = IndigoMaya)
                 }
 
-                if (!requiresRefund && isInProgress) {
+                if (!requiresRefund) {
                     Button(
                         onClick = onCollectCodi,
                         shape = RoundedCornerShape(12.dp),
@@ -1125,21 +1141,6 @@ private fun DriverBookingPassengerCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         PassengerCardActionLabel(text = "Cobrar ${RouteFormatters.formatMxn(passenger.totalAmount)}")
-                    }
-                } else if (!requiresRefund) {
-                    Button(
-                        onClick = onCollectCodi,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = IndigoMayaLight,
-                            contentColor = OnIndigoMayaContainer,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp),
-                    ) {
-                        PassengerCardActionLabel(text = "QR CoDi (${RouteFormatters.formatMxn(passenger.totalAmount)})")
                     }
                 } else {
                     Button(

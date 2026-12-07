@@ -42,6 +42,12 @@ data class DriverTripsUIState(
     val paidCount: Int
         get() = activePassengers.count { it.status.equals("PAID", ignoreCase = true) }
 
+    val unpaidPassengersCount: Int
+        get() = activePassengers.count { !it.status.equals("PAID", ignoreCase = true) }
+
+    val hasUnpaidPassengers: Boolean
+        get() = unpaidPassengersCount > 0
+
     val unrefundedPaidCount: Int
         get() = activePassengers.count {
             it.status.equals("PAID", ignoreCase = true) ||

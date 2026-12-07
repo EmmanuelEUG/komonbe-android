@@ -152,6 +152,17 @@ class DriverTripsViewModel @Inject constructor(
     fun startTrip() {
         val route = _uiState.value.activeRouteEntry?.route ?: return
         if (_uiState.value.isUpdatingStatus) return
+        if (_uiState.value.hasUnpaidPassengers) {
+            val pending = _uiState.value.unpaidPassengersCount
+            viewModelScope.launch { triggerHapticFeedbackUseCase(HapticFeedbackType.ACTION_ERROR) }
+            _uiState.update {
+                it.copy(
+                    error = "Faltan $pending pasajero(s) por pagar con CoDi antes de iniciar el viaje.",
+                    statusMessage = null,
+                )
+            }
+            return
+        }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isUpdatingStatus = true, error = null, statusMessage = null) }

@@ -151,12 +151,14 @@ class DriverTripsViewModelTest {
     )
 
     @Test
-    fun `startTrip transitions route to IN_PROGRESS and streams GPS to Firebase`() = runTest(dispatcher) {
+    fun `startTrip transitions route to IN_PROGRESS only after all passengers paid and streams GPS`() = runTest(dispatcher) {
+        val paidPassenger = entryActive.passengers.first().copy(status = "PAID")
+        val paidEntry = entryActive.copy(passengers = listOf(paidPassenger))
         val inProgressRoute = baseRoute.copy(status = RouteStatus.IN_PROGRESS)
-        val entryInProgress = entryActive.copy(route = inProgressRoute)
+        val entryInProgress = paidEntry.copy(route = inProgressRoute)
 
         coEvery { routesRepository.getDriverActiveRoutes() } returnsMany listOf(
-            Result.success(listOf(entryActive)),
+            Result.success(listOf(paidEntry)),
             Result.success(listOf(entryInProgress)),
         )
         coEvery { routesRepository.updateRouteStatus(12, RouteStatus.IN_PROGRESS) } returns Result.success(inProgressRoute)
@@ -164,12 +166,37 @@ class DriverTripsViewModelTest {
         val vm = createViewModel()
         advanceUntilIdle()
         assertEquals(RouteStatus.ACTIVE, vm.uiState.value.activeRouteEntry?.route?.status)
+        assertEquals(false, vm.uiState.value.hasUnpaidPassengers)
 
         vm.startTrip()
         advanceUntilIdle()
 
         assertEquals(RouteStatus.IN_PROGRESS, vm.uiState.value.activeRouteEntry?.route?.status)
         coVerify(atLeast = 1) { realtimeGpsRepository.publishDriverLocation(match { it.routeId == 12 }) }
+    }
+
+    @Test
+    fun `startTrip blocks transition to IN_PROGRESS when any booked passenger has not paid`() = runTest(dispatcher) {
+        val reservedPassenger = entryActive.passengers.first().copy(status = "RESERVED")
+        val pendingPassenger = reservedPassenger.copy(bookingId = 46, status = "PENDING_PAYMENT")
+        val mixedEntry = entryActive.copy(passengers = listOf(reservedPassenger.copy(status = "PAID"), pendingPassenger))
+
+        coEvery { routesRepository.getDriverActiveRoutes() } returns Result.success(listOf(mixedEntry))
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.unpaidPassengersCount)
+        assertEquals(true, vm.uiState.value.hasUnpaidPassengers)
+
+        vm.startTrip()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { routesRepository.updateRouteStatus(any(), any()) }
+        assertEquals(RouteStatus.ACTIVE, vm.uiState.value.activeRouteEntry?.route?.status)
+        assertEquals(
+            "Faltan 1 pasajero(s) por pagar con CoDi antes de iniciar el viaje.",
+            vm.uiState.value.error,
+        )
     }
 
     @Test
