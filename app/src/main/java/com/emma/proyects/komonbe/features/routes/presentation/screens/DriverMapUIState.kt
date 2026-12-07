@@ -6,12 +6,25 @@ import com.emma.proyects.komonbe.features.routes.domain.entities.RoutePreview
 import com.emma.proyects.komonbe.features.routes.domain.entities.TripRoute
 import java.util.Locale
 
+data class DriverWaypoint(
+    val letter: Char,
+    val point: LatLngPoint,
+    val label: String,
+)
+
+sealed interface DriverPointTarget {
+    data object Origin : DriverPointTarget
+    data class Waypoint(val index: Int) : DriverPointTarget
+    data object Destination : DriverPointTarget
+}
+
 data class DriverMapUIState(
     val originLabel: String = DEFAULT_DRIVER_ORIGIN.label,
     val originPoint: LatLngPoint = DEFAULT_DRIVER_ORIGIN.point,
     val destinationLabel: String = DEFAULT_DRIVER_DESTINATION.label,
     val destinationPoint: LatLngPoint = DEFAULT_DRIVER_DESTINATION.point,
-    val activePointTarget: MapPointTarget = MapPointTarget.ORIGIN,
+    val waypoints: List<DriverWaypoint> = emptyList(),
+    val activeDriverTarget: DriverPointTarget = DriverPointTarget.Destination,
     val departureHour: Int = 7,
     val departureMinute: Int = 0,
     val availableSeats: Int = 4,
@@ -21,9 +34,26 @@ data class DriverMapUIState(
     val isPublishing: Boolean = false,
     val activeRoutesCount: Int = 0,
     val publishedRoute: TripRoute? = null,
+    val infoNotice: String? = null,
     val error: String? = null,
     val cameraFocusTrigger: Int = 0,
+    val hasInitializedGps: Boolean = false,
+    val hasUserMovedOrigin: Boolean = false,
 ) {
+    val activePointTarget: MapPointTarget
+        get() = when (activeDriverTarget) {
+            DriverPointTarget.Origin -> MapPointTarget.ORIGIN
+            is DriverPointTarget.Waypoint,
+            DriverPointTarget.Destination,
+            -> MapPointTarget.DESTINATION
+        }
+
+    val canAddWaypoint: Boolean
+        get() = waypoints.size < 26
+
+    val nextWaypointLetter: Char
+        get() = ('A'.code + waypoints.size).toChar()
+
     val formattedDepartureTime: String
         get() = formatClock12(departureHour, departureMinute)
 

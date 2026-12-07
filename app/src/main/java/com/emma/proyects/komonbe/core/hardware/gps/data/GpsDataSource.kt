@@ -81,23 +81,29 @@ class GpsDataSource @Inject constructor(
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
         }
 
-        val activeProvider = when {
-            runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
-                LocationManager.GPS_PROVIDER
-            runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
-                LocationManager.NETWORK_PROVIDER
-            else -> null
+        val enabledProviders = buildList {
+            if (runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+                add(LocationManager.GPS_PROVIDER)
+            }
+            if (runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)) {
+                add(LocationManager.NETWORK_PROVIDER)
+            }
+            if (isEmpty() && runCatching { manager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER) }.getOrDefault(false)) {
+                add(LocationManager.PASSIVE_PROVIDER)
+            }
         }
 
-        if (activeProvider != null) {
+        if (enabledProviders.isNotEmpty()) {
             try {
-                manager.requestLocationUpdates(
-                    activeProvider,
-                    minTimeMs,
-                    minDistanceMeters,
-                    listener,
-                    Looper.getMainLooper(),
-                )
+                enabledProviders.forEach { provider ->
+                    manager.requestLocationUpdates(
+                        provider,
+                        minTimeMs,
+                        minDistanceMeters,
+                        listener,
+                        Looper.getMainLooper(),
+                    )
+                }
             } catch (sec: SecurityException) {
                 close(sec)
                 return@callbackFlow

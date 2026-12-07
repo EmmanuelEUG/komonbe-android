@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,21 +115,39 @@ fun PermissionRationaleOrSettingsDialog(
 
 @Composable
 fun rememberLocationPermissionRequester(
+    autoRequestOnEnter: Boolean = false,
     onPermissionGranted: () -> Unit,
 ): () -> Unit {
     val context = LocalContext.current
     val latestOnGranted by rememberUpdatedState(onPermissionGranted)
     var hasRequested by rememberSaveable { mutableStateOf(false) }
+
+    fun currentLocationGranted(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
     var status by remember {
-        mutableStateOf(evaluatePermissionStatus(context, Manifest.permission.ACCESS_FINE_LOCATION, hasRequested))
+        mutableStateOf(
+            if (currentLocationGranted()) HardwarePermissionStatus.GRANTED
+            else evaluatePermissionStatus(context, Manifest.permission.ACCESS_FINE_LOCATION, hasRequested),
+        )
     }
     var showDialog by rememberSaveable { mutableStateOf(false) }
 
     val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
         hasRequested = true
-        status = evaluatePermissionStatus(context, Manifest.permission.ACCESS_FINE_LOCATION, true)
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            currentLocationGranted()
+        status = if (granted) {
+            HardwarePermissionStatus.GRANTED
+        } else {
+            evaluatePermissionStatus(context, Manifest.permission.ACCESS_FINE_LOCATION, true)
+        }
         if (granted) {
             showDialog = false
             latestOnGranted()
@@ -137,9 +156,34 @@ fun rememberLocationPermissionRequester(
         }
     }
 
+    LaunchedEffect(autoRequestOnEnter) {
+        if (!autoRequestOnEnter) return@LaunchedEffect
+        if (currentLocationGranted()) {
+            status = HardwarePermissionStatus.GRANTED
+            latestOnGranted()
+        } else if (!hasRequested) {
+            val evaluated = evaluatePermissionStatus(context, Manifest.permission.ACCESS_FINE_LOCATION, false)
+            status = evaluated
+            if (evaluated == HardwarePermissionStatus.NOT_REQUESTED) {
+                launcher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    ),
+                )
+            } else {
+                showDialog = true
+            }
+        }
+    }
+
     LifecycleResumeEffect(Unit) {
         val previous = status
-        status = evaluatePermissionStatus(context, Manifest.permission.ACCESS_FINE_LOCATION, hasRequested)
+        status = if (currentLocationGranted()) {
+            HardwarePermissionStatus.GRANTED
+        } else {
+            evaluatePermissionStatus(context, Manifest.permission.ACCESS_FINE_LOCATION, hasRequested)
+        }
         if (previous != HardwarePermissionStatus.GRANTED && status == HardwarePermissionStatus.GRANTED) {
             showDialog = false
             latestOnGranted()
@@ -150,12 +194,17 @@ fun rememberLocationPermissionRequester(
     if (showDialog) {
         PermissionRationaleOrSettingsDialog(
             title = "Permiso de ubicación (GPS)",
-            rationaleMessage = "KomonBe utiliza el GPS del teléfono para centrar tu mapa y transmitir ubicación en tiempo real durante el viaje.",
+            rationaleMessage = "KomonBe utiliza tu ubicación actual como punto de origen en el mapa y para transmitir ubicación en tiempo real durante el viaje.",
             permanentlyDeniedMessage = "Desactivaste el permiso de ubicación permanentemente. Abre Ajustes para activar la ubicación del dispositivo.",
             isPermanentlyDenied = status == HardwarePermissionStatus.PERMANENTLY_DENIED,
             onRetryPermission = {
                 showDialog = false
-                launcher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                launcher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    ),
+                )
             },
             onOpenSettings = {
                 showDialog = false
@@ -167,13 +216,22 @@ fun rememberLocationPermissionRequester(
 
     return remember(launcher) {
         {
-            val current = evaluatePermissionStatus(context, Manifest.permission.ACCESS_FINE_LOCATION, hasRequested)
+            val current = if (currentLocationGranted()) {
+                HardwarePermissionStatus.GRANTED
+            } else {
+                evaluatePermissionStatus(context, Manifest.permission.ACCESS_FINE_LOCATION, hasRequested)
+            }
             status = current
             when (current) {
                 HardwarePermissionStatus.GRANTED -> latestOnGranted()
                 HardwarePermissionStatus.SHOULD_SHOW_RATIONALE,
                 HardwarePermissionStatus.PERMANENTLY_DENIED -> showDialog = true
-                HardwarePermissionStatus.NOT_REQUESTED -> launcher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                HardwarePermissionStatus.NOT_REQUESTED -> launcher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    ),
+                )
             }
         }
     }

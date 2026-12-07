@@ -33,6 +33,8 @@ data class PassengerMapUIState(
     val error: String? = null,
     val infoNotice: String? = null,
     val cameraFocusTrigger: Int = 0,
+    val hasInitializedGps: Boolean = false,
+    val hasUserMovedOrigin: Boolean = false,
 ) {
     val selectedMatch: RouteMatch?
         get() = results.firstOrNull { it.routeId == selectedRouteId } ?: results.firstOrNull()

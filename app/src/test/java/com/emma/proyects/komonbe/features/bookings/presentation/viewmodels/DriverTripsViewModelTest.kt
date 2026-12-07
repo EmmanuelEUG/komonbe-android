@@ -171,4 +171,37 @@ class DriverTripsViewModelTest {
         coVerify(exactly = 1) { realtimeGpsRepository.clearRouteLocation(12) }
         coVerify(exactly = 1) { routesRepository.updateRouteStatus(12, RouteStatus.COMPLETED) }
     }
+
+    @Test
+    fun `unstarted zero-passenger route stays visible and opens map detail then cancels`() = runTest(dispatcher) {
+        val emptyEntry = DriverRouteWithBookings(route = baseRoute.copy(id = 33, status = RouteStatus.ACTIVE), passengers = emptyList())
+        val cancelledRoute = emptyEntry.route.copy(status = RouteStatus.CANCELLED)
+        coEvery { routesRepository.getDriverActiveRoutes() } returnsMany listOf(
+            Result.success(listOf(emptyEntry)),
+            Result.success(emptyList()),
+        )
+        coEvery { routesRepository.updateRouteStatus(33, RouteStatus.CANCELLED) } returns Result.success(cancelledRoute)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(1, vm.uiState.value.visibleRoutes.size)
+        assertEquals(33, vm.uiState.value.visibleRoutes.first().route.id)
+        assertEquals(false, vm.uiState.value.isViewingDetail)
+
+        vm.openRouteDetail(33)
+        assertEquals(true, vm.uiState.value.isViewingDetail)
+        assertEquals(33, vm.uiState.value.activeRouteEntry?.route?.id)
+
+        vm.closeRouteDetail()
+        assertEquals(false, vm.uiState.value.isViewingDetail)
+
+        vm.openRouteDetail(33)
+        vm.cancelRoute()
+        advanceUntilIdle()
+
+        assertEquals(false, vm.uiState.value.isViewingDetail)
+        assertEquals("Ruta #33 cancelada", vm.uiState.value.statusMessage)
+        coVerify(exactly = 1) { routesRepository.updateRouteStatus(33, RouteStatus.CANCELLED) }
+    }
 }

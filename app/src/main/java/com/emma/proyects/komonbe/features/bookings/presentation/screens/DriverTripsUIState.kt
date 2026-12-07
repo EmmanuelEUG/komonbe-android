@@ -8,6 +8,7 @@ import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
 data class DriverTripsUIState(
     val routes: List<DriverRouteWithBookings> = emptyList(),
     val selectedRouteId: Int? = null,
+    val isViewingDetail: Boolean = false,
     val liveDriverPoint: LatLngPoint? = null,
     val liveSpeedKmh: Double = 0.0,
     val previewPassenger: DriverPassengerBooking? = null,
@@ -17,10 +18,13 @@ data class DriverTripsUIState(
     val statusMessage: String? = null,
     val cameraFocusTrigger: Int = 0,
 ) {
+    val visibleRoutes: List<DriverRouteWithBookings>
+        get() = routes.filter { it.route.status != RouteStatus.CANCELLED }
+
     val activeRouteEntry: DriverRouteWithBookings?
-        get() = routes.firstOrNull { it.route.id == selectedRouteId }
-            ?: routes.firstOrNull { it.route.status == RouteStatus.IN_PROGRESS }
-            ?: routes.firstOrNull()
+        get() = visibleRoutes.firstOrNull { it.route.id == selectedRouteId }
+            ?: visibleRoutes.firstOrNull { it.route.status == RouteStatus.IN_PROGRESS }
+            ?: visibleRoutes.firstOrNull()
 
     val bookedCount: Int
         get() = activeRouteEntry?.passengers?.count { !it.status.equals("CANCELLED", ignoreCase = true) } ?: 0

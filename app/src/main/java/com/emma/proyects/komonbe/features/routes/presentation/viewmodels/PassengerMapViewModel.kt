@@ -3,6 +3,7 @@ package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.model.HapticFeedbackType
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.entities.CreateBookingParams
@@ -32,6 +33,7 @@ class PassengerMapViewModel @Inject constructor(
     private val searchRoutesUseCase: SearchRoutesUseCase,
     private val reserveSeatUseCase: ReserveSeatUseCase,
     private val getLastKnownGpsUseCase: GetLastKnownGpsUseCase,
+    private val observeGpsLocationUseCase: ObserveGpsLocationUseCase,
     private val triggerHapticFeedbackUseCase: TriggerHapticFeedbackUseCase,
 ) : ViewModel() {
 
@@ -63,6 +65,7 @@ class PassengerMapViewModel @Inject constructor(
                     originPoint = point,
                     originLabel = coordLabel,
                     activePointTarget = MapPointTarget.DESTINATION,
+                    hasUserMovedOrigin = true,
                     error = null,
                 )
                 MapPointTarget.DESTINATION -> state.copy(
@@ -74,6 +77,47 @@ class PassengerMapViewModel @Inject constructor(
         }
     }
 
+    fun onOriginDragged(point: LatLngPoint) {
+        val coordLabel = String.format(Locale.US, "Punto A (%.4f, %.4f)", point.lat, point.lng)
+        _uiState.update {
+            it.copy(
+                originPoint = point,
+                originLabel = coordLabel,
+                hasUserMovedOrigin = true,
+                error = null,
+            )
+        }
+    }
+
+    fun onDestinationDragged(point: LatLngPoint) {
+        val coordLabel = String.format(Locale.US, "Punto B (%.4f, %.4f)", point.lat, point.lng)
+        _uiState.update {
+            it.copy(
+                destinationPoint = point,
+                destinationLabel = coordLabel,
+                error = null,
+            )
+        }
+    }
+
+    fun onOriginMarkerClicked() {
+        _uiState.update {
+            it.copy(
+                activePointTarget = MapPointTarget.ORIGIN,
+                infoNotice = "Punto A seleccionado: arrastra el pin o toca el mapa para moverlo.",
+            )
+        }
+    }
+
+    fun onDestinationMarkerClicked() {
+        _uiState.update {
+            it.copy(
+                activePointTarget = MapPointTarget.DESTINATION,
+                infoNotice = "Punto B seleccionado: arrastra el pin o toca el mapa para moverlo.",
+            )
+        }
+    }
+
     fun selectPreset(preset: PlacePreset) {
         _uiState.update { state ->
             when (state.activePointTarget) {
@@ -81,6 +125,7 @@ class PassengerMapViewModel @Inject constructor(
                     originPoint = preset.point,
                     originLabel = preset.label,
                     activePointTarget = MapPointTarget.DESTINATION,
+                    hasUserMovedOrigin = true,
                     cameraFocusTrigger = state.cameraFocusTrigger + 1,
                     error = null,
                 )
@@ -101,6 +146,7 @@ class PassengerMapViewModel @Inject constructor(
                 originPoint = state.destinationPoint,
                 destinationLabel = state.originLabel,
                 destinationPoint = state.originPoint,
+                hasUserMovedOrigin = true,
                 cameraFocusTrigger = state.cameraFocusTrigger + 1,
                 error = null,
             )
@@ -135,19 +181,46 @@ class PassengerMapViewModel @Inject constructor(
         }
     }
 
+    fun initializeOriginWithGps() {
+        if (_uiState.value.hasUserMovedOrigin || _uiState.value.hasInitializedGps) return
+        resolveAndApplyGpsAsOrigin(force = false)
+    }
+
     fun onCenterMapClick() {
-        val sample = getLastKnownGpsUseCase()
-        if (sample != null && _uiState.value.activePointTarget == MapPointTarget.ORIGIN) {
-            _uiState.update {
-                it.copy(
-                    originPoint = sample.point,
+        resolveAndApplyGpsAsOrigin(force = true)
+    }
+
+    private fun resolveAndApplyGpsAsOrigin(force: Boolean) {
+        val quick = getLastKnownGpsUseCase()
+        if (quick != null) {
+            applyGpsOrigin(quick.point, force = force)
+            return
+        }
+        viewModelScope.launch {
+            val fresh = observeGpsLocationUseCase.resolveCurrentLocation()
+            if (fresh != null) {
+                applyGpsOrigin(fresh.point, force = force)
+            } else {
+                _uiState.update { it.copy(cameraFocusTrigger = it.cameraFocusTrigger + 1) }
+            }
+        }
+    }
+
+    private fun applyGpsOrigin(point: LatLngPoint, force: Boolean) {
+        _uiState.update { state ->
+            if (!force && state.hasUserMovedOrigin) {
+                state.copy(hasInitializedGps = true)
+            } else {
+                state.copy(
+                    originPoint = point,
                     originLabel = "Mi ubicación actual",
-                    cameraFocusTrigger = it.cameraFocusTrigger + 1,
+                    activePointTarget = MapPointTarget.DESTINATION,
+                    hasInitializedGps = true,
+                    hasUserMovedOrigin = false,
+                    cameraFocusTrigger = state.cameraFocusTrigger + 1,
                     error = null,
                 )
             }
-        } else {
-            _uiState.update { it.copy(cameraFocusTrigger = it.cameraFocusTrigger + 1) }
         }
     }
 

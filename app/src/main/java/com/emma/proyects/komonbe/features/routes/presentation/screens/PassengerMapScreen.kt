@@ -111,8 +111,10 @@ fun PassengerMapScreen(
     viewModel: PassengerMapViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val requestLocationPermission = rememberLocationPermissionRequester {
-        viewModel.onCenterMapClick()
+    val requestLocationPermission = rememberLocationPermissionRequester(
+        autoRequestOnEnter = true,
+    ) {
+        viewModel.initializeOriginWithGps()
     }
 
     LaunchedEffect(uiState.createdBooking?.bookingId) {
@@ -126,12 +128,19 @@ fun PassengerMapScreen(
         uiState = uiState,
         onSelectPointTarget = viewModel::selectPointTarget,
         onMapTap = viewModel::onMapTapped,
+        onOriginDragged = viewModel::onOriginDragged,
+        onDestinationDragged = viewModel::onDestinationDragged,
+        onOriginMarkerTap = viewModel::onOriginMarkerClicked,
+        onDestinationMarkerTap = viewModel::onDestinationMarkerClicked,
         onSelectPreset = viewModel::selectPreset,
         onSwapPoints = viewModel::swapOriginAndDestination,
         onArrivalTimeSelected = viewModel::onArrivalTimeSelected,
         onWalkRadiusSelected = viewModel::onWalkRadiusSelected,
         onSeatsSelected = viewModel::onSeatsSelected,
-        onCenterMapClick = { requestLocationPermission() },
+        onCenterMapClick = {
+            viewModel.onCenterMapClick()
+            requestLocationPermission()
+        },
         onSearchClick = viewModel::searchRoutes,
         onExpandRadiusClick = viewModel::expandWalkRadiusAndRetry,
         onSelectRoute = viewModel::selectRoute,
@@ -160,6 +169,10 @@ fun PassengerMapContent(
     uiState: PassengerMapUIState,
     onSelectPointTarget: (MapPointTarget) -> Unit,
     onMapTap: (LatLngPoint) -> Unit,
+    onOriginDragged: (LatLngPoint) -> Unit,
+    onDestinationDragged: (LatLngPoint) -> Unit,
+    onOriginMarkerTap: () -> Unit,
+    onDestinationMarkerTap: () -> Unit,
     onSelectPreset: (PlacePreset) -> Unit,
     onSwapPoints: () -> Unit,
     onArrivalTimeSelected: (Int, Int) -> Unit,
@@ -230,6 +243,11 @@ fun PassengerMapContent(
                 selectedMatch = uiState.selectedMatch,
                 cameraFocusTrigger = uiState.cameraFocusTrigger,
                 onMapTap = onMapTap,
+                draggableMarkers = true,
+                onOriginMoved = onOriginDragged,
+                onDestinationMoved = onDestinationDragged,
+                onOriginTap = onOriginMarkerTap,
+                onDestinationTap = onDestinationMarkerTap,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -421,6 +439,12 @@ private fun FloatingPassengerSearchCard(
                         selected = uiState.activePointTarget == MapPointTarget.DESTINATION,
                         onClick = { onSelectPointTarget(MapPointTarget.DESTINATION) },
                         modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Text(
+                        text = "Arrastra un pin en el mapa o tócalo y pulsa a donde moverlo.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MountainSlate,
                     )
 
                     PlacePresetsRow(
@@ -825,6 +849,10 @@ private fun PassengerMapSuccessPreview() {
             ),
             onSelectPointTarget = {},
             onMapTap = {},
+            onOriginDragged = {},
+            onDestinationDragged = {},
+            onOriginMarkerTap = {},
+            onDestinationMarkerTap = {},
             onSelectPreset = {},
             onSwapPoints = {},
             onArrivalTimeSelected = { _, _ -> },

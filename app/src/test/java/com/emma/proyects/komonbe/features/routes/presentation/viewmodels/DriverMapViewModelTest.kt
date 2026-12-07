@@ -1,7 +1,9 @@
 package com.emma.proyects.komonbe.features.routes.presentation.viewmodels
 
 import com.emma.proyects.komonbe.core.hardware.gps.domain.GpsRepository
+import com.emma.proyects.komonbe.core.hardware.gps.domain.model.GpsLocationModel
 import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.GetLastKnownGpsUseCase
+import com.emma.proyects.komonbe.core.hardware.gps.domain.usecases.ObserveGpsLocationUseCase
 import com.emma.proyects.komonbe.features.auth.domain.entities.AuthSession
 import com.emma.proyects.komonbe.features.auth.domain.entities.User
 import com.emma.proyects.komonbe.features.auth.domain.entities.UserRole
@@ -16,6 +18,7 @@ import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepos
 import com.emma.proyects.komonbe.features.routes.domain.usecases.GetDriverRoutesUseCase
 import com.emma.proyects.komonbe.features.routes.domain.usecases.PreviewRouteUseCase
 import com.emma.proyects.komonbe.features.routes.domain.usecases.PublishRouteUseCase
+import com.emma.proyects.komonbe.features.routes.presentation.screens.DriverPointTarget
 import com.emma.proyects.komonbe.features.routes.presentation.screens.MapPointTarget
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -23,6 +26,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -83,6 +87,7 @@ class DriverMapViewModelTest {
         gpsRepository = mockk {
             every { getLastKnownLocation() } returns null
             every { hasLocationPermission() } returns false
+            every { observeLocationStream(any(), any()) } returns emptyFlow()
         }
 
         val session = AuthSession(
@@ -112,6 +117,7 @@ class DriverMapViewModelTest {
         getDriverRoutesUseCase = GetDriverRoutesUseCase(routesRepository),
         observeSessionUseCase = ObserveSessionUseCase(authRepository),
         getLastKnownGpsUseCase = GetLastKnownGpsUseCase(gpsRepository),
+        observeGpsLocationUseCase = ObserveGpsLocationUseCase(gpsRepository),
     )
 
     @Test
@@ -152,5 +158,45 @@ class DriverMapViewModelTest {
 
         assertEquals(21, vm.uiState.value.publishedRoute?.id)
         assertEquals(1, vm.uiState.value.activeRoutesCount)
+    }
+
+    @Test
+    fun `addWaypoint adds A and B and removeWaypoint renumbers remaining stops`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.addWaypoint()
+        vm.addWaypoint()
+        advanceUntilIdle()
+
+        assertEquals(2, vm.uiState.value.waypoints.size)
+        assertEquals('A', vm.uiState.value.waypoints[0].letter)
+        assertEquals('B', vm.uiState.value.waypoints[1].letter)
+
+        vm.removeWaypoint(0)
+        advanceUntilIdle()
+
+        assertEquals(1, vm.uiState.value.waypoints.size)
+        assertEquals('A', vm.uiState.value.waypoints[0].letter)
+        coVerify(atLeast = 2) {
+            routesRepository.previewRoute(match { it.waypoints.isNotEmpty() })
+        }
+    }
+
+    @Test
+    fun `initializeOriginWithGps updates origin when GPS location is available`() = runTest(dispatcher) {
+        val gpsPoint = LatLngPoint(16.7599, -93.1201)
+        every { gpsRepository.hasLocationPermission() } returns true
+        every { gpsRepository.getLastKnownLocation() } returns null
+        every { gpsRepository.observeLocationStream(any(), any()) } returns flowOf(
+            GpsLocationModel(point = gpsPoint, speedKmh = 0.0, headingDeg = 0.0),
+        )
+
+        val vm = createViewModel()
+        vm.initializeOriginWithGps()
+        advanceUntilIdle()
+
+        assertEquals(gpsPoint, vm.uiState.value.originPoint)
+        assertEquals("Mi ubicación actual", vm.uiState.value.originLabel)
     }
 }

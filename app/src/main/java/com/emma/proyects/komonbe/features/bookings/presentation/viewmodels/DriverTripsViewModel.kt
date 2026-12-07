@@ -61,13 +61,26 @@ class DriverTripsViewModel @Inject constructor(
             val result = getDriverRoutesUseCase()
             result.fold(
                 onSuccess = { entries ->
+                    val ordered = entries.sortedWith(
+                        compareBy<DriverRouteWithBookings> {
+                            when (it.route.status) {
+                                RouteStatus.IN_PROGRESS -> 0
+                                RouteStatus.ACTIVE, RouteStatus.FULL -> 1
+                                RouteStatus.COMPLETED -> 2
+                                RouteStatus.CANCELLED -> 3
+                            }
+                        }.thenByDescending { it.route.id },
+                    )
                     _uiState.update { state ->
-                        val nextSelectedId = entries.firstOrNull { it.route.id == state.selectedRouteId }?.route?.id
-                            ?: entries.firstOrNull { it.route.status == RouteStatus.IN_PROGRESS }?.route?.id
-                            ?: entries.firstOrNull()?.route?.id
+                        val activeVisible = ordered.filter { it.route.status != RouteStatus.CANCELLED }
+                        val nextSelectedId = activeVisible.firstOrNull { it.route.id == state.selectedRouteId }?.route?.id
+                            ?: activeVisible.firstOrNull { it.route.status == RouteStatus.IN_PROGRESS }?.route?.id
+                            ?: activeVisible.firstOrNull()?.route?.id
+                        val stillValidDetail = state.isViewingDetail && activeVisible.any { it.route.id == nextSelectedId }
                         state.copy(
-                            routes = entries,
+                            routes = ordered,
                             selectedRouteId = nextSelectedId,
+                            isViewingDetail = stillValidDetail,
                             isLoading = false,
                             error = null,
                             cameraFocusTrigger = state.cameraFocusTrigger + 1,
@@ -87,15 +100,30 @@ class DriverTripsViewModel @Inject constructor(
         }
     }
 
-    fun selectRoute(routeId: Int) {
+    fun openRouteDetail(routeId: Int) {
         _uiState.update {
             it.copy(
                 selectedRouteId = routeId,
+                isViewingDetail = true,
                 error = null,
                 cameraFocusTrigger = it.cameraFocusTrigger + 1,
             )
         }
         syncLiveGpsPublisher()
+    }
+
+    fun closeRouteDetail() {
+        _uiState.update {
+            it.copy(
+                isViewingDetail = false,
+                previewPassenger = null,
+                error = null,
+            )
+        }
+    }
+
+    fun selectRoute(routeId: Int) {
+        openRouteDetail(routeId)
     }
 
     fun openPassengerMapPreview(passenger: DriverPassengerBooking) {
@@ -150,6 +178,7 @@ class DriverTripsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isUpdatingStatus = false,
+                            isViewingDetail = false,
                             statusMessage = "Viaje finalizado con éxito",
                         )
                     }
@@ -160,6 +189,37 @@ class DriverTripsViewModel @Inject constructor(
                         it.copy(
                             isUpdatingStatus = false,
                             error = throwable.message ?: "No se pudo finalizar el viaje",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun cancelRoute() {
+        val route = _uiState.value.activeRouteEntry?.route ?: return
+        if (_uiState.value.isUpdatingStatus) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUpdatingStatus = true, error = null, statusMessage = null) }
+            stopGpsPublisher(clearRouteId = route.id)
+            val result = updateRouteStatusUseCase(route.id, RouteStatus.CANCELLED)
+            result.fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            isUpdatingStatus = false,
+                            isViewingDetail = false,
+                            statusMessage = "Ruta #${route.id} cancelada",
+                        )
+                    }
+                    refreshRoutes()
+                },
+                onFailure = { throwable ->
+                    _uiState.update {
+                        it.copy(
+                            isUpdatingStatus = false,
+                            error = throwable.message ?: "No se pudo cancelar la ruta",
                         )
                     }
                 },

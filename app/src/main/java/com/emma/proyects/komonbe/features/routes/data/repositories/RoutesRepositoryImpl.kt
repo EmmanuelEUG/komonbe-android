@@ -12,6 +12,7 @@ import com.emma.proyects.komonbe.features.routes.data.datasources.remote.mapper.
 import com.emma.proyects.komonbe.features.routes.data.datasources.remote.models.CreateRouteRequestDto
 import com.emma.proyects.komonbe.features.routes.data.datasources.remote.models.RoutePreviewRequestDto
 import com.emma.proyects.komonbe.features.routes.data.datasources.remote.models.UpdateRouteStatusRequestDto
+import com.emma.proyects.komonbe.features.routes.data.datasources.remote.models.WaypointDto
 import com.emma.proyects.komonbe.features.routes.domain.entities.CreateRouteParams
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverRouteWithBookings
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteMatch
@@ -40,6 +41,7 @@ class RoutesRepositoryImpl @Inject constructor(
                     originLng = params.origin.lng,
                     destinationLat = params.destination.lat,
                     destinationLng = params.destination.lng,
+                    waypoints = params.waypoints.map { WaypointDto(it.lat, it.lng) },
                 ),
             ).toDomain()
         }
@@ -56,6 +58,7 @@ class RoutesRepositoryImpl @Inject constructor(
                     destinationLng = params.destination.lng,
                     departureTime = params.departureTimeIso,
                     availableSeats = params.availableSeats,
+                    waypoints = params.waypoints.map { WaypointDto(it.lat, it.lng) },
                 ),
             ).toDomain()
             runCatching { routeDao.upsertAll(listOf(route.toRoomEntity(System.currentTimeMillis()))) }
