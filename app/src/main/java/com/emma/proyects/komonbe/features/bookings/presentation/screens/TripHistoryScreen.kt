@@ -258,7 +258,10 @@ fun TripHistoryContent(
                             }
                         } else {
                             items(uiState.filteredPassengerBookings, key = { it.bookingId }) { booking ->
-                                PassengerHistoryCard(booking = booking)
+                                PassengerHistoryCard(
+                                    booking = booking,
+                                    route = uiState.passengerRoutesById[booking.routeId],
+                                )
                             }
                         }
                     }
@@ -449,8 +452,12 @@ private fun DriverHistoryCard(entry: DriverRouteWithBookings) {
 }
 
 @Composable
-private fun PassengerHistoryCard(booking: Booking) {
-    val (badgeBg, badgeFg) = bookingStatusBadgeColors(booking.status)
+private fun PassengerHistoryCard(
+    booking: Booking,
+    route: TripRoute?,
+) {
+    val (badgeLabel, badgeColors) = resolvePassengerHistoryBadge(booking, route)
+    val (badgeBg, badgeFg) = badgeColors
 
     Surface(
         color = SurfaceCard,
@@ -484,15 +491,19 @@ private fun PassengerHistoryCard(booking: Booking) {
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = booking.driverName,
+                        text = route?.let { "${it.originName} → ${it.destinationName}" } ?: booking.driverName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = ObsidianInk,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = booking.vehicleLabel,
+                        text = if (route != null) {
+                            "${booking.driverName} • ${booking.vehicleLabel}"
+                        } else {
+                            booking.vehicleLabel
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MountainSlate,
                         maxLines = 1,
@@ -505,7 +516,7 @@ private fun PassengerHistoryCard(booking: Booking) {
                     shape = RoundedCornerShape(50),
                 ) {
                     Text(
-                        text = booking.status.label,
+                        text = badgeLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = badgeFg,
@@ -527,6 +538,15 @@ private fun PassengerHistoryCard(booking: Booking) {
                 Text(
                     text = "Reserva #${booking.bookingId} • Sube ${RouteFormatters.formatIsoClock(booking.estimatedPickupTime)} • Baja ${RouteFormatters.formatIsoClock(booking.estimatedDropoffTime)}",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MountainSlate,
+                )
+            }
+
+            if (route?.status == RouteStatus.COMPLETED || route?.status == RouteStatus.CANCELLED) {
+                Text(
+                    text = "Pago: ${booking.status.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = MountainSlate,
                 )
             }
@@ -630,6 +650,20 @@ private fun routeStatusBadgeColors(status: RouteStatus): Pair<Color, Color> = wh
     RouteStatus.CANCELLED -> AlertRedContainer to OnAlertRedContainer
     RouteStatus.COMPLETED -> JadeLight to OnJadeContainer
     RouteStatus.ACTIVE, RouteStatus.FULL -> TextileLilac to OnTextileLilacContainer
+}
+
+private fun resolvePassengerHistoryBadge(
+    booking: Booking,
+    route: TripRoute?,
+): Pair<String, Pair<Color, Color>> = when {
+    booking.status == BookingStatus.CANCELLED || booking.status == BookingStatus.FAILED ->
+        booking.status.label to bookingStatusBadgeColors(booking.status)
+    route?.status == RouteStatus.CANCELLED ->
+        "Ruta Cancelada" to (AlertRedContainer to OnAlertRedContainer)
+    route?.status == RouteStatus.COMPLETED ->
+        "Viaje Finalizado" to (JadeLight to OnJadeContainer)
+    else ->
+        booking.status.label to bookingStatusBadgeColors(booking.status)
 }
 
 private fun bookingStatusBadgeColors(status: BookingStatus): Pair<Color, Color> = when (status) {

@@ -41,6 +41,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -210,5 +212,20 @@ class PassengerTripsViewModelTest {
 
         coVerify(exactly = 1) { bookingsRepository.cancelBooking(45) }
         assertEquals("Reserva cancelada y asiento liberado", vm.uiState.value.statusMessage)
+    }
+
+    @Test
+    fun `completed route removes PAID bookings from activeBookings`() = runTest(dispatcher) {
+        val completedRoute = sampleRoute.copy(status = RouteStatus.COMPLETED)
+        val paidBooking1 = sampleBooking.copy(bookingId = 2, routeId = 12, status = BookingStatus.PAID)
+        val paidBooking2 = sampleBooking.copy(bookingId = 3, routeId = 12, status = BookingStatus.PAID)
+        coEvery { routesRepository.getRouteDetails(12) } returns Result.success(completedRoute)
+        coEvery { bookingsRepository.getMyBookings() } returns Result.success(listOf(paidBooking2, paidBooking1))
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.activeBookings.isEmpty())
+        assertNull(vm.uiState.value.activeBooking)
     }
 }

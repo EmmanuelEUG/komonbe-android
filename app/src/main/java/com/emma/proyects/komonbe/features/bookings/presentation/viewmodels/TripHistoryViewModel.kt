@@ -11,6 +11,7 @@ import com.emma.proyects.komonbe.features.bookings.presentation.screens.TripHist
 import com.emma.proyects.komonbe.features.routes.domain.entities.DriverRouteWithBookings
 import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
 import com.emma.proyects.komonbe.features.routes.domain.usecases.GetDriverRoutesUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.GetRouteDetailsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ class TripHistoryViewModel @Inject constructor(
     private val observeSessionUseCase: ObserveSessionUseCase,
     private val getDriverRoutesUseCase: GetDriverRoutesUseCase,
     private val getPassengerBookingsUseCase: GetPassengerBookingsUseCase,
+    private val getRouteDetailsUseCase: GetRouteDetailsUseCase,
     private val observeBookingsOfflineModeUseCase: ObserveBookingsOfflineModeUseCase,
 ) : ViewModel() {
 
@@ -54,6 +56,7 @@ class TripHistoryViewModel @Inject constructor(
                             role = role,
                             driverRoutes = if (role == UserRole.DRIVER) state.driverRoutes else emptyList(),
                             passengerBookings = if (role == UserRole.PASSENGER) state.passengerBookings else emptyList(),
+                            passengerRoutesById = if (role == UserRole.PASSENGER) state.passengerRoutesById else emptyMap(),
                             isLoading = role != null,
                             error = null,
                         )
@@ -128,9 +131,11 @@ class TripHistoryViewModel @Inject constructor(
     private suspend fun loadPassengerHistory() {
         getPassengerBookingsUseCase().fold(
             onSuccess = { bookings ->
+                val routesById = getRouteDetailsUseCase.resolveByIds(bookings.map { it.routeId })
                 _uiState.update {
                     it.copy(
                         passengerBookings = bookings.sortedByDescending { booking -> booking.bookingId },
+                        passengerRoutesById = routesById,
                         isLoading = false,
                         error = null,
                     )

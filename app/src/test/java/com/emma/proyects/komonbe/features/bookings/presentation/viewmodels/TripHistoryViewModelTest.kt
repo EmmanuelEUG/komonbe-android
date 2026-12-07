@@ -18,6 +18,7 @@ import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
 import com.emma.proyects.komonbe.features.routes.domain.entities.TripRoute
 import com.emma.proyects.komonbe.features.routes.domain.repositories.RoutesRepository
 import com.emma.proyects.komonbe.features.routes.domain.usecases.GetDriverRoutesUseCase
+import com.emma.proyects.komonbe.features.routes.domain.usecases.GetRouteDetailsUseCase
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -93,7 +94,9 @@ class TripHistoryViewModelTest {
         authRepository = mockk {
             every { observeSession() } returns sessionFlow
         }
-        routesRepository = mockk()
+        routesRepository = mockk {
+            coEvery { getRouteDetails(any()) } returns Result.success(baseRoute)
+        }
         bookingsRepository = mockk {
             every { observeOfflineCacheFlag() } returns offlineFlow
         }
@@ -108,6 +111,7 @@ class TripHistoryViewModelTest {
         observeSessionUseCase = ObserveSessionUseCase(authRepository),
         getDriverRoutesUseCase = GetDriverRoutesUseCase(routesRepository),
         getPassengerBookingsUseCase = GetPassengerBookingsUseCase(bookingsRepository),
+        getRouteDetailsUseCase = GetRouteDetailsUseCase(routesRepository),
         observeBookingsOfflineModeUseCase = ObserveBookingsOfflineModeUseCase(bookingsRepository),
     )
 
@@ -184,4 +188,40 @@ class TripHistoryViewModelTest {
         assertFalse(vm.uiState.value.isLoading)
         assertTrue(vm.uiState.value.isFilteredListEmpty)
     }
+
+    @Test
+    fun `passenger history classifies PAID booking as finished when its route is COMPLETED or CANCELLED`() =
+        runTest(dispatcher) {
+            val activePaid = baseBooking.copy(bookingId = 301, routeId = 10, status = BookingStatus.PAID)
+            val completedPaid = baseBooking.copy(bookingId = 302, routeId = 20, status = BookingStatus.PAID)
+            val cancelledRoutePaid = baseBooking.copy(bookingId = 303, routeId = 30, status = BookingStatus.RESERVED)
+
+            coEvery { bookingsRepository.getMyBookings() } returns Result.success(
+                listOf(activePaid, completedPaid, cancelledRoutePaid),
+            )
+            coEvery { routesRepository.getRouteDetails(10) } returns Result.success(
+                baseRoute.copy(id = 10, status = RouteStatus.IN_PROGRESS),
+            )
+            coEvery { routesRepository.getRouteDetails(20) } returns Result.success(
+                baseRoute.copy(id = 20, status = RouteStatus.COMPLETED),
+            )
+            coEvery { routesRepository.getRouteDetails(30) } returns Result.success(
+                baseRoute.copy(id = 30, status = RouteStatus.CANCELLED),
+            )
+
+            val vm = createViewModel()
+            sessionFlow.value = AuthSession(
+                accessToken = "jwt",
+                expiresInSeconds = 3600L,
+                user = User(2, "Ana", "a@gmail.com", UserRole.PASSENGER, null),
+            )
+            advanceUntilIdle()
+
+            vm.selectFilter(TripHistoryFilter.ACTIVE)
+            assertEquals(listOf(301), vm.uiState.value.filteredPassengerBookings.map { it.bookingId })
+
+            vm.selectFilter(TripHistoryFilter.FINISHED)
+            assertEquals(listOf(303, 302), vm.uiState.value.filteredPassengerBookings.map { it.bookingId })
+            assertEquals(RouteStatus.COMPLETED, vm.uiState.value.passengerRoutesById[20]?.status)
+        }
 }

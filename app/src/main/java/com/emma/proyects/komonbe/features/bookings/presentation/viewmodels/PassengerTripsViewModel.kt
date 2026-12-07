@@ -6,12 +6,15 @@ import com.emma.proyects.komonbe.core.hardware.haptics.domain.model.HapticFeedba
 import com.emma.proyects.komonbe.core.hardware.haptics.domain.usecases.TriggerHapticFeedbackUseCase
 import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.model.ScannedCodiQr
 import com.emma.proyects.komonbe.core.hardware.qrscanner.domain.usecases.ScanCodiQrUseCase
+import com.emma.proyects.komonbe.features.bookings.domain.entities.BookingStatus
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.CancelBookingUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.GetPassengerBookingsUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.ObserveBookingsOfflineModeUseCase
 import com.emma.proyects.komonbe.features.bookings.domain.usecases.PayByCodiQrUseCase
 import com.emma.proyects.komonbe.features.bookings.presentation.screens.PassengerTripsUIState
 import com.emma.proyects.komonbe.features.notifications.domain.usecases.ObservePushAlertsUseCase
+import com.emma.proyects.komonbe.features.routes.domain.entities.RouteStatus
+import com.emma.proyects.komonbe.features.routes.domain.entities.TripRoute
 import com.emma.proyects.komonbe.features.routes.domain.usecases.GetRouteDetailsUseCase
 import com.emma.proyects.komonbe.features.routes.domain.usecases.LiveDriverGpsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -76,18 +79,31 @@ class PassengerTripsViewModel @Inject constructor(
             val result = getPassengerBookingsUseCase()
             result.fold(
                 onSuccess = { list ->
+                    val candidateRouteIds = list
+                        .filter { it.status != BookingStatus.CANCELLED && it.status != BookingStatus.FAILED }
+                        .map { it.routeId }
+                    val resolvedRoutes = getRouteDetailsUseCase.resolveByIds(candidateRouteIds)
+                    val resolvedStatuses = resolvedRoutes.mapValues { it.value.status }
                     _uiState.update { state ->
-                        val nextSelectedId = list.firstOrNull { it.bookingId == state.selectedBookingId }?.bookingId
-                            ?: list.firstOrNull { it.status.name != "CANCELLED" }?.bookingId
-                            ?: list.firstOrNull()?.bookingId
+                        val activeCandidates = list.filter { item ->
+                            val inactiveStatus = item.status == BookingStatus.CANCELLED ||
+                                item.status == BookingStatus.FAILED
+                            val routeStatus = resolvedStatuses[item.routeId]
+                            val finishedRoute = routeStatus == RouteStatus.COMPLETED ||
+                                routeStatus == RouteStatus.CANCELLED
+                            !inactiveStatus && !finishedRoute
+                        }
+                        val nextSelectedId = activeCandidates.firstOrNull { it.bookingId == state.selectedBookingId }?.bookingId
+                            ?: activeCandidates.firstOrNull()?.bookingId
                         state.copy(
                             bookings = list,
+                            routeStatuses = resolvedStatuses,
                             selectedBookingId = nextSelectedId,
                             isLoading = false,
                             error = null,
                         )
                     }
-                    syncActiveRouteAndLiveGps()
+                    syncActiveRouteAndLiveGps(cachedRoutes = resolvedRoutes)
                 },
                 onFailure = { throwable ->
                     _uiState.update {
@@ -201,7 +217,9 @@ class PassengerTripsViewModel @Inject constructor(
         _uiState.update { it.copy(statusMessage = null) }
     }
 
-    private suspend fun syncActiveRouteAndLiveGps() {
+    private suspend fun syncActiveRouteAndLiveGps(
+        cachedRoutes: Map<Int, TripRoute> = emptyMap(),
+    ) {
         val active = _uiState.value.activeBooking
         if (active == null) {
             gpsObserverJob?.cancel()
@@ -210,10 +228,13 @@ class PassengerTripsViewModel @Inject constructor(
             return
         }
 
-        getRouteDetailsUseCase(active.routeId).onSuccess { route ->
+        val routeResult = cachedRoutes[active.routeId]?.let { Result.success(it) }
+            ?: getRouteDetailsUseCase(active.routeId)
+        routeResult.onSuccess { route ->
             _uiState.update {
                 it.copy(
                     activeRoute = route,
+                    routeStatuses = it.routeStatuses + (route.id to route.status),
                     cameraFocusTrigger = it.cameraFocusTrigger + 1,
                 )
             }

@@ -17,6 +17,7 @@ data class TripHistoryUIState(
     val role: UserRole? = null,
     val driverRoutes: List<DriverRouteWithBookings> = emptyList(),
     val passengerBookings: List<Booking> = emptyList(),
+    val passengerRoutesById: Map<Int, TripRoute> = emptyMap(),
     val selectedFilter: TripHistoryFilter = TripHistoryFilter.ALL,
     val isLoading: Boolean = true,
     val isOfflineMode: Boolean = false,
@@ -32,8 +33,12 @@ data class TripHistoryUIState(
     val filteredPassengerBookings: List<Booking>
         get() = when (selectedFilter) {
             TripHistoryFilter.ALL -> passengerBookings
-            TripHistoryFilter.ACTIVE -> passengerBookings.filter { !it.isFinishedOrCancelled() }
-            TripHistoryFilter.FINISHED -> passengerBookings.filter { it.isFinishedOrCancelled() }
+            TripHistoryFilter.ACTIVE -> passengerBookings.filter {
+                !it.isFinishedOrCancelled(passengerRoutesById[it.routeId])
+            }
+            TripHistoryFilter.FINISHED -> passengerBookings.filter {
+                it.isFinishedOrCancelled(passengerRoutesById[it.routeId])
+            }
         }
 
     val totalCount: Int
@@ -50,5 +55,8 @@ data class TripHistoryUIState(
 private fun TripRoute.isFinishedOrCancelled(): Boolean =
     status == RouteStatus.COMPLETED || status == RouteStatus.CANCELLED
 
-private fun Booking.isFinishedOrCancelled(): Boolean =
-    status == BookingStatus.CANCELLED || status == BookingStatus.FAILED
+private fun Booking.isFinishedOrCancelled(route: TripRoute?): Boolean =
+    status == BookingStatus.CANCELLED ||
+        status == BookingStatus.FAILED ||
+        route?.status == RouteStatus.COMPLETED ||
+        route?.status == RouteStatus.CANCELLED

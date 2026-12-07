@@ -10,6 +10,7 @@ data class PassengerTripsUIState(
     val bookings: List<Booking> = emptyList(),
     val selectedBookingId: Int? = null,
     val activeRoute: TripRoute? = null,
+    val routeStatuses: Map<Int, RouteStatus> = emptyMap(),
     val liveDriverLocation: LiveRouteLocation? = null,
     val isLoading: Boolean = false,
     val isCancelling: Boolean = false,
@@ -26,10 +27,10 @@ data class PassengerTripsUIState(
         get() = bookings.filter { item ->
             val inactiveStatus = item.status == BookingStatus.CANCELLED ||
                 item.status == BookingStatus.FAILED
-            val matchedRoute = activeRoute?.takeIf { it.id == item.routeId }
-            val finishedRoute = matchedRoute?.let {
-                it.status == RouteStatus.COMPLETED || it.status == RouteStatus.CANCELLED
-            } == true
+            val resolvedRouteStatus = routeStatuses[item.routeId]
+                ?: activeRoute?.takeIf { it.id == item.routeId }?.status
+            val finishedRoute = resolvedRouteStatus == RouteStatus.COMPLETED ||
+                resolvedRouteStatus == RouteStatus.CANCELLED
             !inactiveStatus && !finishedRoute
         }
 
